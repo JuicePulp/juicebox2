@@ -138,6 +138,7 @@ pub async fn create_upload_handler(
         .filter(|v| !v.is_empty())
         .map(ToString::to_string);
     let mut reservation_hash: Option<String> = None;
+    let has_reservation = reserve_id.is_some();
     let reservation_size = declared_file_size;
     if let Some(ref reserve_id) = reserve_id {
         let token = reservation_token
@@ -154,6 +155,17 @@ pub async fn create_upload_handler(
         storage_host = reservation.storage_host;
     }
 
+    if !has_reservation {
+        storage_host = Some(
+            crate::storage_client::resolve_capacity_host(
+                &state,
+                storage_host.as_deref(),
+                total_length.max(declared_file_size),
+                Some(ttl_hours),
+            )
+            .await?,
+        );
+    }
     if storage_host.is_none() {
         storage_host = crate::routes::upload::region_host(&state, &headers, addr)
             .or_else(|| state.config.default_storage_host.clone());
