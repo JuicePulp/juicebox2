@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 /// Floor so a very long retention still leaves a usable upload limit.
-pub const DEFAULT_MIN_FILE_SIZE_BYTES: u64 = 256 * 1024 * 1024;
+pub const DEFAULT_MIN_FILE_SIZE_BYTES: u64 = 200 * 1024 * 1024;
 
 /// Caps are rounded down to this step to keep the UI readable.
 pub const CAP_STEP_BYTES: u64 = 256 * 1024 * 1024;
@@ -13,12 +13,12 @@ pub fn ttl_key(hours: f64) -> String {
     hours.to_string()
 }
 
-/// Cubic file cap for one retention choice.
+/// Steep file cap for one retention choice.
 ///
 /// The shortest retention starts at the host's hard maximum; the cap then
-/// follows `min + (hard - min) * (1 - u)^3`, where `u` is the normalized
-/// position between the shortest and longest advertised retention.
-/// The result is rounded down to a readable step and floored so long retention
+/// follows `min + (hard - min) * (1 - u)^5`, where `u` is the normalized
+/// position between the shortest and longest advertised retention. The result
+/// is rounded down to a readable step and floored at 200 MiB so long retention
 /// does not disappear entirely.
 #[must_use]
 pub fn cap_bytes(
@@ -38,7 +38,7 @@ pub fn cap_bytes(
         hard_max_bytes as f64
     } else {
         let u = ((ttl_hours - min_ttl_hours) / span).clamp(0.0, 1.0);
-        min_bytes as f64 + (hard_max_bytes - min_bytes) as f64 * (1.0 - u).powi(3)
+        min_bytes as f64 + (hard_max_bytes - min_bytes) as f64 * (1.0 - u).powi(5)
     };
     let rounded = (raw.floor() as u64 / CAP_STEP_BYTES) * CAP_STEP_BYTES;
     rounded.clamp(min_bytes, hard_max_bytes)
@@ -85,34 +85,35 @@ mod tests {
     use super::*;
 
     const GIB: u64 = 1024 * 1024 * 1024;
+    const MIB: u64 = 1024 * 1024;
 
-    const MIN: u64 = 5 * GIB / 4;
+    const MIN: u64 = 200 * MIB;
 
     #[test]
-    fn cubic_curve_only_peaks_at_the_shortest_retention() {
+    fn quintic_curve_only_peaks_at_the_shortest_retention() {
         assert_eq!(cap_bytes(1.0, 1.0, 720.0, 10 * GIB, MIN), 10 * GIB);
-        assert_eq!(cap_bytes(6.0, 1.0, 720.0, 10 * GIB, MIN), 39 * GIB / 4);
-        assert_eq!(cap_bytes(24.0, 1.0, 720.0, 10 * GIB, MIN), 9 * GIB);
+        assert_eq!(cap_bytes(6.0, 1.0, 720.0, 10 * GIB, MIN), 19 * GIB / 2);
+        assert_eq!(cap_bytes(24.0, 1.0, 720.0, 10 * GIB, MIN), 17 * GIB / 2);
     }
 
     #[test]
-    fn cubic_curve_keeps_three_day_uploads_generous() {
-        assert_eq!(cap_bytes(72.0, 1.0, 720.0, 10 * GIB, MIN), 15 * GIB / 2);
+    fn three_day_uploads_drop_steeply() {
+        assert_eq!(cap_bytes(72.0, 1.0, 720.0, 10 * GIB, MIN), 6 * GIB);
     }
 
     #[test]
-    fn long_retention_is_lowered_and_rounded_down() {
-        assert_eq!(cap_bytes(168.0, 1.0, 720.0, 10 * GIB, MIN), 5 * GIB);
-        assert_eq!(cap_bytes(336.0, 1.0, 720.0, 10 * GIB, MIN), 5 * GIB / 2);
-        assert_eq!(cap_bytes(720.0, 1.0, 720.0, 10 * GIB, MIN), 5 * GIB / 4);
+    fn long_retention_floors_at_200mib() {
+        assert_eq!(cap_bytes(168.0, 1.0, 720.0, 10 * GIB, MIN), 11 * GIB / 4);
+        assert_eq!(cap_bytes(336.0, 1.0, 720.0, 10 * GIB, MIN), GIB / 2);
+        assert_eq!(cap_bytes(720.0, 1.0, 720.0, 10 * GIB, MIN), MIN);
     }
 
     #[test]
     fn map_uses_retention_keys() {
         let map = build_caps(&[1.0, 72.0, 336.0, 720.0], 10 * GIB, MIN);
         assert_eq!(map.get("1"), Some(&(10 * GIB)));
-        assert_eq!(map.get("72"), Some(&(15 * GIB / 2)));
-        assert_eq!(map.get("336"), Some(&(5 * GIB / 2)));
-        assert_eq!(map.get("720"), Some(&(5 * GIB / 4)));
+        assert_eq!(map.get("72"), Some(&(6 * GIB)));
+        assert_eq!(map.get("336"), Some(&(GIB / 2)));
+        assert_eq!(map.get("720"), Some(&MIN));
     }
 }
