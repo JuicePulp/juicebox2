@@ -136,10 +136,18 @@ pub async fn direct_upload_reserve_handler(
     let encrypted_ip = encrypted_client_ip(&state, &headers, addr);
 
     let region_juicehost = region_host(&state, &headers, addr);
-    let storage_host = selected_host
-        .clone()
-        .or(region_juicehost.clone())
+    let candidate_host = selected_host
+        .or(region_juicehost)
         .or(default_storage_host);
+    let storage_host = Some(
+        crate::storage_client::resolve_capacity_host(
+            &state,
+            candidate_host.as_deref(),
+            body.file_size,
+            Some(ttl_hours),
+        )
+        .await?,
+    );
     let record = FileRecord::new(
         file_id.clone(),
         body.filename.clone(),

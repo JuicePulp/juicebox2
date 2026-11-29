@@ -1,3 +1,4 @@
+pub(crate) mod capacity;
 pub(crate) mod client;
 pub mod config;
 pub mod download;
@@ -19,6 +20,7 @@ pub use files::{
 pub use live::{live_part_status, register_live_upload};
 pub use probe::stat_file_on_juicehost;
 pub use push::{push_file_streaming, push_file_to_juicehost};
+pub(crate) use capacity::resolve_capacity_host;
 pub(crate) use target::{
     check_outbound_url, check_storage_host, custom_juicehost_target, is_forbidden_hostname,
     is_public_ip, resolve_host_public,
