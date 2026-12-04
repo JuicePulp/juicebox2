@@ -32,6 +32,10 @@ import {
   DIRECT_PART_TARGET,
   DIRECT_MAX_PART_BYTES,
   DIRECT_MAX_PARTS,
+  DIRECT_PART_TIMEOUT_MS,
+  DIRECT_MAX_WORKERS,
+  DIRECT_PART_SOFT_SECS,
+  DIRECT_PART_HARD_SECS,
   DIRECT_COMPLETE_TIMEOUT_MS,
   readUploadMode,
   uploadMethodFor,
@@ -662,13 +666,15 @@ async function gzipBlob(blob) {
   return new Response(blob.stream().pipeThrough(new CompressionStream("gzip"))).blob();
 }
 /** Raw octet-stream POST with a one-shot ticket; an idle watchdog aborts after 30 s without progress. */
-function xhrSendBytes(uploadUrl, blob, ticket, onBytes, runState, xhrRef) {
+function xhrSendBytes(uploadUrl, blob, ticket, onBytes, runState, xhrRef, timeoutMs = 0) {
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest;
     xhrRef.current = request;
     request.open("POST", uploadUrl, true);
     request.setRequestHeader("Authorization", `Bearer ${ticket}`);
     request.setRequestHeader("Content-Type", "application/octet-stream");
+    if (timeoutMs > 0)
+      request.timeout = timeoutMs;
     let idleTimer = null;
     const armIdle = () => {
       clearTimeout(idleTimer);
@@ -704,6 +710,12 @@ function xhrSendBytes(uploadUrl, blob, ticket, onBytes, runState, xhrRef) {
         reject(new Error("Upload cancelled"));
       else
         reject(new Error("Upload was interrupted before completion. Try again."));
+    };
+    request.ontimeout = () => {
+      clearIdle();
+      const error = new Error("This upload part took too long. Retrying at a lower speed.");
+      error.code = "PART_TIMEOUT";
+      reject(error);
     };
     armIdle();
     request.send(blob);
@@ -939,7 +951,10 @@ function startDirectParallelUpload(item, file, controls) {
   let fallback = null;
   const run = (async () => {
     await ensureUploadSession();
-    const partTarget = Math.min(DIRECT_PART_TARGET, DIRECT_MAX_PART_BYTES);
+    const partTarget = Math.min(
+      DIRECT_MAX_PART_BYTES,
+      Math.max(DIRECT_PART_TARGET, Math.ceil(file.size / DIRECT_MAX_PARTS))
+    );
     const numParts = Math.max(2, Math.min(DIRECT_MAX_PARTS, Math.ceil(file.size / partTarget)));
     const reserveRes = await fetchWithTimeout(DIRECT_PARALLEL_RESERVE_URL, {
       method: "POST",
@@ -1032,6 +1047,18 @@ function startDirectParallelUpload(item, file, controls) {
       }
       progress.set(total);
     };
+    const maxWorkers = Math.min(parts.length, DIRECT_MAX_WORKERS);
+    const fixedDefaults = !tweakEngineEnabled();
+    const knownBps = lastUploadBps();
+    const fallbackBps = detectNetTier() === "cellular" ? 256 * 1024 : 512 * 1024;
+    const estimatedBps = knownBps > 0 ? knownBps : fallbackBps;
+    let initialWorkers = 1;
+    for (let n = 1; n <= maxWorkers; n++) {
+      if (step / (estimatedBps / n) <= DIRECT_PART_SOFT_SECS)
+        initialWorkers = n;
+    }
+    let workerCap = fixedDefaults ? maxWorkers : Math.min(maxWorkers, initialWorkers);
+    let slowMode = false;
     const putPart = async (index) => {
       const p = parts[index];
       const blob = file.slice(index * step, Math.min((index + 1) * step, file.size));
@@ -1045,7 +1072,7 @@ function startDirectParallelUpload(item, file, controls) {
           const st = await xhrSendBytes(p.upload_url, blob, p.ticket, (n) => {
             loaded[index] = n;
             report();
-          }, runState, xhrRef);
+          }, runState, xhrRef, DIRECT_PART_TIMEOUT_MS);
           if (st.ok || (safe && st.status === 409)) {
             loaded[index] = p.part_size;
             report();
@@ -1055,6 +1082,10 @@ function startDirectParallelUpload(item, file, controls) {
         } catch (err) {
           if (runState.cancelled)
             throw err;
+          if (err?.code === "PART_TIMEOUT") {
+            slowMode = true;
+            workerCap = 1;
+          }
           const health = safe ? await directPartHealth(p.upload_url, p.part_id, p.part_size) : null;
           if (health) {
             loaded[index] = p.part_size;
@@ -1069,9 +1100,6 @@ function startDirectParallelUpload(item, file, controls) {
         }
       }
     };
-    const maxWorkers = Math.min(parts.length, PARALLEL_STREAMS);
-    const fixedDefaults = !tweakEngineEnabled();
-    let workerCap = fixedDefaults ? maxWorkers : Math.max(1, Math.min(maxWorkers, INITIAL_WORKERS));
     let next = 0;
     let activeWorkers = 0;
     let failure = null;
@@ -1124,16 +1152,22 @@ function startDirectParallelUpload(item, file, controls) {
       const rate = windowBytes * 1000 / TUNER_INTERVAL_MS;
       windowBytes = 0;
       rateEwma = rateEwma ? rateEwma * 0.6 + rate * 0.4 : rate;
-      if (fixedDefaults || failure || runState.cancelled) {
+      const previousBest = bestRate;
+      const healthyRate = previousBest === 0 || rateEwma >= previousBest * 0.95;
+      if (rateEwma > bestRate)
+        bestRate = rateEwma;
+      const perWorkerEta = activeWorkers > 0 && rateEwma > 0
+        ? step / (rateEwma / activeWorkers)
+        : Infinity;
+      if (fixedDefaults || failure || runState.cancelled || slowMode) {
         emitDbg();
         return;
       }
-      if (workerCap < maxWorkers && next < parts.length && rateEwma > 0) {
-        if (rateEwma >= bestRate * 0.95) {
-          bestRate = Math.max(bestRate, rateEwma);
+      if (rateEwma > 0) {
+        if (workerCap < maxWorkers && next < parts.length && healthyRate && perWorkerEta <= DIRECT_PART_SOFT_SECS) {
           workerCap += 1;
           spawnWorker();
-        } else if (workerCap > 1 && rateEwma < bestRate * 0.7) {
+        } else if (workerCap > 1 && (rateEwma < previousBest * 0.7 || perWorkerEta > DIRECT_PART_HARD_SECS)) {
           workerCap -= 1;
         }
       }

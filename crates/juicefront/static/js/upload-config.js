@@ -187,9 +187,16 @@ export const STREAM_MIN_CHUNK = 1024 * 1024;
 export const STREAM_MAX_CHUNK = 16 * 1024 * 1024;
 export const STREAM_TARGET_SECS = 8;
 export const STREAM_PREFER_MAX_BPS = 25 * 1024 * 1024;
-export const DIRECT_PART_TARGET = 32 * 1024 * 1024;
+export const DIRECT_PART_TARGET = 8 * 1024 * 1024;
 export const DIRECT_MAX_PART_BYTES = 96 * 1024 * 1024;
 export const DIRECT_MAX_PARTS = 128;
+/** Keep each part well below Cloudflare's 125 s proxied-request timeout. */
+export const DIRECT_PART_TIMEOUT_MS = 100 * 1000;
+/** Three 8 MiB parts in flight stays under the edge's timeout on slow links. */
+export const DIRECT_MAX_WORKERS = 3;
+/** A part's projected lifetime must stay below these when tuning concurrency. */
+export const DIRECT_PART_SOFT_SECS = 70;
+export const DIRECT_PART_HARD_SECS = 90;
 export const TEXT_LIKE_RE = /\.(txt|json|csv|tsv|xml|html|css|js|ts|jsx|tsx|md|yaml|yml|toml|ini|conf|sh|bash|zsh|fish|py|rb|pl|php|java|c|h|cpp|hpp|rs|go|swift|kt|sql|log|diff|patch|srt|vtt|sub|cfg|env|gitignore|dockerignore|editorconfig|prettierrc|eslintrc|babelrc|Makefile|CMakeLists|Gemfile|Podfile|Dockerfile|svg|wasm|epub|tex|rst|graphql|proto)$/i;
 const TEXT_MIME_RE = /^text\/|application\/(json|xml|javascript|x-yaml|yaml|svg\+xml|wasm)/i;
 export function gzipEligible(filename, mimeType) {
