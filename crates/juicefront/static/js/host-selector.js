@@ -1,4 +1,5 @@
 import { readCookie, writeCookie } from "./util.js?v=2.2.0-r10";
+import { mergeMaxFileSizeMaps, readMaxFileSizeMap } from "./upload-config.js?v=2.2.0-r13";
 const PING_TIMEOUT_MS = 6000;
 const PING_ROUNDS = 3;
 const PING_MAX_CONSECUTIVE_FAILURES = 2;
@@ -26,12 +27,16 @@ function saveHost(url) {
 function syncConfigBits(cfg) {
   const serverCfg = document.getElementById("server-config");
   if (serverCfg) {
-    if (typeof cfg.max_file_size_bytes === "number")
-      serverCfg.setAttribute("data-max-file-size-bytes", String(cfg.max_file_size_bytes));
+    if (typeof cfg.max_file_size_bytes === "number" && cfg.max_file_size_bytes > 0) {
+      const currentGlobal = Number(serverCfg.getAttribute("data-max-file-size-bytes"));
+      const nextGlobal = Number.isFinite(currentGlobal) && currentGlobal > 0
+        ? Math.min(currentGlobal, cfg.max_file_size_bytes)
+        : cfg.max_file_size_bytes;
+      serverCfg.setAttribute("data-max-file-size-bytes", String(nextGlobal));
+    }
     if (cfg.max_file_size_by_ttl_hours && typeof cfg.max_file_size_by_ttl_hours === "object") {
-      serverCfg.setAttribute("data-max-file-size-by-ttl-hours", JSON.stringify(cfg.max_file_size_by_ttl_hours));
-    } else {
-      serverCfg.removeAttribute("data-max-file-size-by-ttl-hours");
+      const merged = mergeMaxFileSizeMaps(readMaxFileSizeMap(), cfg.max_file_size_by_ttl_hours);
+      serverCfg.setAttribute("data-max-file-size-by-ttl-hours", JSON.stringify(merged));
     }
     if (Array.isArray(cfg.allowed_ttl_hours))
       serverCfg.setAttribute("data-allowed-ttl-hours", JSON.stringify(cfg.allowed_ttl_hours));

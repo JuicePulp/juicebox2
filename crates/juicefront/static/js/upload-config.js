@@ -2,7 +2,7 @@
 export const UPLOAD_URL = "";
 const FALLBACK_MAX_FILE_SIZE = 524288000;
 const FALLBACK_TTLS = [1, 6, 12, 24, 72, 168, 336, 720];
-function readMaxFileSizeMap() {
+export function readMaxFileSizeMap() {
   if (typeof document === "undefined")
     return {};
   const el = document.getElementById("server-config");
@@ -23,6 +23,28 @@ function readMaxFileSizeMap() {
   } catch {
     return {};
   }
+}
+/**
+ * Combine two per-retention cap maps, keeping the stricter value for each TTL.
+ * A storage host may be older and advertise no per-TTL map; that must never
+ * loosen the backend's authoritative limits.
+ */
+export function mergeMaxFileSizeMaps(base, incoming) {
+  const out = {};
+  for (const source of [base, incoming]) {
+    if (!source || typeof source !== "object" || Array.isArray(source))
+      continue;
+    for (const [key, value] of Object.entries(source)) {
+      const hours = Number(key);
+      const size = Number(value);
+      if (!Number.isFinite(hours) || !Number.isFinite(size) || size <= 0)
+        continue;
+      const normalized = String(hours);
+      const current = out[normalized];
+      out[normalized] = Number.isFinite(current) && current > 0 ? Math.min(current, size) : size;
+    }
+  }
+  return out;
 }
 /** Server cap in bytes for a retention choice; falls back to the global cap. */
 export function readMaxFileSize(ttlHours) {

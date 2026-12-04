@@ -942,13 +942,12 @@ function startDirectTicketUpload(item, file, controls) {
     }
   };
 }
-/** Splits the file into server-assigned parts sent by a growing and shrinking pool; a 413/422 falls back to TUS. Returns `{ abort }`. */
+/** Splits the file into server-assigned parts sent by a growing and shrinking pool. Returns `{ abort }`. */
 function startDirectParallelUpload(item, file, controls) {
   const { update } = controls;
   const runState = { cancelled: false };
   const safe = !!item.safeUpload;
   const liveXhrs = new Set;
-  let fallback = null;
   const run = (async () => {
     await ensureUploadSession();
     const partTarget = Math.min(
@@ -971,13 +970,10 @@ function startDirectParallelUpload(item, file, controls) {
     if (runState.cancelled)
       throw new Error("Upload cancelled");
     if (!reserveRes.ok) {
-      if (reserveRes.status === 413 || reserveRes.status === 422) {
-        try {
-          announce("Too many parts to split - switching to resumable upload");
-        } catch {}
-        fallback = startTusUpload(item, file, controls);
-        return;
-      }
+      // A 413/422 is not a split problem: the server rejected the file or the
+      // request. TUS enforces the same retention cap (and, on a custom host,
+      // the same edge request limit), so falling back would just hide the real
+      // error and leave the row stuck at 0%.
       let body = "";
       try { body = await reserveRes.text(); } catch {}
       let code;
@@ -1282,7 +1278,6 @@ function startDirectParallelUpload(item, file, controls) {
           r.current?.abort();
         } catch {}
       });
-      fallback?.abort();
     }
   };
 }
@@ -1339,6 +1334,15 @@ async function uploadTusPart(item, file, sessionId, partIndex, totalParts, signa
       if (created.res && created.res.status === 400 && liveReserveId) {
         await clearReserve?.();
         throw new Error("Upload reservation expired");
+      }
+      if (created.res && created.res.status === 413) {
+        let body = "";
+        try { body = await created.res.text(); } catch {}
+        const err = new Error("File exceeds the maximum allowed size");
+        err.status = 413;
+        err.body = body;
+        err.nonRetryable = true;
+        throw err;
       }
       if (created.completing) {
         hooks.onPartState?.({ offset: partFile.size, length: partFile.size, done: true });
@@ -2340,6 +2344,10 @@ function startTusUpload(item, file, controls) {
           } catch (err) {
             if (signal.aborted)
               return;
+            if (err?.nonRetryable) {
+              workerError ??= err;
+              return;
+            }
             if (runCounts[i] < maxPartRuns) {
               retryQueue.push(i);
               scheduleRespawn();
@@ -2605,7 +2613,7 @@ function startTusUpload(item, file, controls) {
     }
     update({
       id: item.id,
-      ...uploadFailure("tus", item, err),
+      ...uploadFailure("tus", item, err, { status: err?.status, body: err?.body }),
       state: "error"
     });
   });

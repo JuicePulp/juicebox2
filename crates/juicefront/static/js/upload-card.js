@@ -1,4 +1,4 @@
-import { t } from "./i18n.js?v=2.2.0-r13";
+import { t, ttlLabel } from "./i18n.js?v=2.2.0-r13";
 import { announce, formatSize } from "./util.js?v=2.2.0-r13";
 import { playSound } from "./sounds.js?v=2.2.0-r13";
 import {
@@ -911,8 +911,52 @@ function setRowDeleteHandler(item, handler) {
   replacement.addEventListener("click", handler);
 }
 
+function uploadPreflight(file, itemTtlHours) {
+  var maxFileSize = readMaxFileSize(itemTtlHours);
+  if (file.size > maxFileSize) {
+    return {
+      errorCode: E.FILE_TOO_LARGE,
+      message:
+        t(LOCALE, "error.file_too_large") + " " +
+        t(LOCALE, "upload.drop_max", { size: formatSize(maxFileSize) }) + " " +
+        t(LOCALE, "upload.retention") + " " + ttlLabel(LOCALE, itemTtlHours),
+    };
+  }
+  var validation = validateFileClient(file.name, readDangerLevel());
+  if (!validation.allowed) {
+    return {
+      errorCode: E.FILE_BLOCKED,
+      message: t(LOCALE, "error.file_blocked", {
+        reason: t(LOCALE, validation.reason || "error.unknown"),
+      }),
+    };
+  }
+  return null;
+}
+
+function failPreflight(item, failure) {
+  failItem(
+    item,
+    item.querySelector(".status-pill"),
+    item.querySelector(".progress-fill"),
+    item.querySelector(".status-text"),
+    failure.errorCode,
+    failure.message,
+  );
+}
+
 async function startItem(file) {
   setEmpty(false);
+  var preflight = uploadPreflight(file, ttlHours());
+  if (preflight) {
+    var rejected = buildRow(file.name, formatSize(file.size), extIcon(file.name));
+    setRowDeleteHandler(rejected, function () {
+      dismissRow(rejected);
+    });
+    listContentRef.prepend(rejected);
+    failPreflight(rejected, preflight);
+    return;
+  }
   var fingerprint = await fileFingerprint(file);
   var paused = findPausedUpload(file, fingerprint);
   if (paused) {
@@ -928,39 +972,15 @@ async function startItem(file) {
 }
 
 async function uploadItem(file, item, fingerprint) {
-  var fill = item.querySelector(".progress-fill");
   var status = item.querySelector(".status-text");
-  var pill = item.querySelector(".status-pill");
+  var itemTtlHours = ttlHours();
+  var preflight = uploadPreflight(file, itemTtlHours);
+  if (preflight) {
+    failPreflight(item, preflight);
+    return;
+  }
   if (!fingerprint)
     fingerprint = await fileFingerprint(file);
-
-  var itemTtlHours = ttlHours();
-  var maxFileSize = readMaxFileSize(itemTtlHours);
-  if (file.size > maxFileSize) {
-    failItem(
-      item,
-      pill,
-      fill,
-      status,
-      E.FILE_TOO_LARGE,
-      t(LOCALE, "error.file_too_large") + " " + t(LOCALE, "upload.drop_max", { size: formatSize(maxFileSize) })
-    );
-    return;
-  }
-  var validation = validateFileClient(file.name, readDangerLevel());
-  if (!validation.allowed) {
-    failItem(
-      item,
-      pill,
-      fill,
-      status,
-      E.FILE_BLOCKED,
-      t(LOCALE, "error.file_blocked", {
-        reason: t(LOCALE, validation.reason || "error.unknown"),
-      }),
-    );
-    return;
-  }
   // `enqueueUpload` publishes synchronously; suppress adoption so this row is not duplicated.
   suppressAdopt++;
   var id;

@@ -1,4 +1,5 @@
 import { formatMaxSize, readCookie, writeCookie } from "./util.js?v=2.2.0-r10";
+import { mergeMaxFileSizeMaps, readMaxFileSizeMap } from "./upload-config.js?v=2.2.0-r13";
 import { clearHostGlow, shouldGlowHost } from "./presence.js?v=2.2.0-r10";
 import { setSoundEnabled } from "./sounds.js?v=2.2.0-r10";
 import { hapticsEnabled, setHapticsEnabled } from "./haptics.js?v=2.2.0-r10";
@@ -353,12 +354,16 @@ export function enhanceHostSelector(locale) {
   const applyConfig = (cfg) => {
     const serverCfg = document.getElementById("server-config");
     if (serverCfg) {
-      if (typeof cfg.max_file_size_bytes === "number")
-        serverCfg.setAttribute("data-max-file-size-bytes", String(cfg.max_file_size_bytes));
+      if (typeof cfg.max_file_size_bytes === "number" && cfg.max_file_size_bytes > 0) {
+        const currentGlobal = Number(serverCfg.getAttribute("data-max-file-size-bytes"));
+        const nextGlobal = Number.isFinite(currentGlobal) && currentGlobal > 0
+          ? Math.min(currentGlobal, cfg.max_file_size_bytes)
+          : cfg.max_file_size_bytes;
+        serverCfg.setAttribute("data-max-file-size-bytes", String(nextGlobal));
+      }
       if (cfg.max_file_size_by_ttl_hours && typeof cfg.max_file_size_by_ttl_hours === "object") {
-        serverCfg.setAttribute("data-max-file-size-by-ttl-hours", JSON.stringify(cfg.max_file_size_by_ttl_hours));
-      } else {
-        serverCfg.removeAttribute("data-max-file-size-by-ttl-hours");
+        const merged = mergeMaxFileSizeMaps(readMaxFileSizeMap(), cfg.max_file_size_by_ttl_hours);
+        serverCfg.setAttribute("data-max-file-size-by-ttl-hours", JSON.stringify(merged));
       }
       if (Array.isArray(cfg.allowed_ttl_hours))
         serverCfg.setAttribute("data-allowed-ttl-hours", JSON.stringify(cfg.allowed_ttl_hours));
@@ -372,8 +377,10 @@ export function enhanceHostSelector(locale) {
     if (typeof cfg.max_file_size_bytes === "number") {
       const checked = document.querySelector('input[name="ttl_hours"]:checked');
       const hours = Number(checked ? checked.value : cfg.default_ttl_hours);
-      const scaled = cfg.max_file_size_by_ttl_hours && cfg.max_file_size_by_ttl_hours[String(hours)];
-      updateDropMaxSize(typeof scaled === "number" ? scaled : cfg.max_file_size_bytes);
+      const caps = readMaxFileSizeMap();
+      const scaled = caps[String(hours)];
+      const globalMax = Number(serverCfg?.getAttribute("data-max-file-size-bytes")) || cfg.max_file_size_bytes;
+      updateDropMaxSize(typeof scaled === "number" ? scaled : globalMax);
     }
     if (cfg.danger_level) {
       const dl = String(cfg.danger_level);
