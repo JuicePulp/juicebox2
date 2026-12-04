@@ -163,8 +163,40 @@ const fn hex_val(byte: u8) -> Option<u8> {
     }
 }
 
-/// A custom host inherits `cobalt` when unset; invalid or blocked cookie hosts
-/// fall back to defaults.
+/// Fill limit fields an older/custom host does not advertise from the default
+/// backend config. Per-retention caps keep the stricter value so a host can
+/// lower a limit but never loosen the backend's policy.
+fn inherit_missing_limits(custom: &mut HostConfig, default: &HostConfig) {
+    if custom.max_file_size_bytes.is_none() {
+        custom.max_file_size_bytes = default.max_file_size_bytes;
+    }
+    if custom.max_file_size_hard_bytes.is_none() {
+        custom.max_file_size_hard_bytes = default.max_file_size_hard_bytes;
+    }
+    if custom.max_ttl_hours.is_none() {
+        custom.max_ttl_hours = default.max_ttl_hours;
+    }
+    if custom.default_ttl_hours.is_none() {
+        custom.default_ttl_hours = default.default_ttl_hours;
+    }
+    if custom.allowed_ttl_hours.is_none() {
+        custom.allowed_ttl_hours = default.allowed_ttl_hours.clone();
+    }
+    let mut caps = custom.max_file_size_by_ttl_hours.take().unwrap_or_default();
+    if let Some(default_caps) = &default.max_file_size_by_ttl_hours {
+        for (ttl, cap) in default_caps {
+            caps.entry(ttl.clone())
+                .and_modify(|current| *current = (*current).min(*cap))
+                .or_insert(*cap);
+        }
+    }
+    if !caps.is_empty() {
+        custom.max_file_size_by_ttl_hours = Some(caps);
+    }
+}
+
+/// A custom host inherits `cobalt` and any missing limit fields when unset;
+/// invalid or blocked cookie hosts fall back to defaults.
 pub async fn resolve_effective_config(
     state: &AppState,
     cookie_host: Option<&str>,
@@ -183,6 +215,9 @@ pub async fn resolve_effective_config(
     };
     match fetch_host_config(state, cookie_host, false).await {
         Some(mut custom) => {
+            if let Some(default) = default_config.as_ref() {
+                inherit_missing_limits(&mut custom, default);
+            }
             if custom.cobalt.is_none() {
                 custom.cobalt = default_config.as_ref().and_then(|config| config.cobalt);
             }
@@ -247,6 +282,70 @@ mod tests {
         assert!(is_blocked_host("http://[::ffff:127.0.0.1]:6401"));
         assert!(is_blocked_host("http://[::ffff:192.168.1.10]"));
         assert!(!is_blocked_host("https://box.juicey.dev"));
+    }
+
+    #[test]
+    fn custom_host_inherits_missing_limits() {
+        let mut custom = HostConfig {
+            max_file_size_bytes: Some(5 * 1024 * 1024 * 1024),
+            ..HostConfig::default()
+        };
+        let default = HostConfig {
+            max_file_size_bytes: Some(6 * 1024 * 1024 * 1024),
+            max_file_size_hard_bytes: Some(10 * 1024 * 1024 * 1024),
+            max_file_size_by_ttl_hours: Some(std::collections::BTreeMap::from([(
+                "720".to_owned(),
+                200 * 1024 * 1024,
+            )])),
+            default_ttl_hours: Some(72.0),
+            allowed_ttl_hours: Some(vec![72.0, 720.0]),
+            ..HostConfig::default()
+        };
+
+        inherit_missing_limits(&mut custom, &default);
+
+        assert_eq!(custom.max_file_size_bytes, Some(5 * 1024 * 1024 * 1024));
+        assert_eq!(
+            custom.max_file_size_hard_bytes,
+            Some(10 * 1024 * 1024 * 1024)
+        );
+        assert_eq!(
+            custom
+                .max_file_size_by_ttl_hours
+                .as_ref()
+                .and_then(|caps| caps.get("720")),
+            Some(&(200 * 1024 * 1024))
+        );
+        assert_eq!(custom.default_ttl_hours, Some(72.0));
+        assert_eq!(custom.allowed_ttl_hours, Some(vec![72.0, 720.0]));
+    }
+
+    #[test]
+    fn custom_host_cannot_loosen_retention_cap() {
+        let mut custom = HostConfig {
+            max_file_size_by_ttl_hours: Some(std::collections::BTreeMap::from([(
+                "720".to_owned(),
+                100 * 1024 * 1024,
+            )])),
+            ..HostConfig::default()
+        };
+        let default = HostConfig {
+            max_file_size_by_ttl_hours: Some(std::collections::BTreeMap::from([(
+                "720".to_owned(),
+                200 * 1024 * 1024,
+            )])),
+            ..HostConfig::default()
+        };
+
+        inherit_missing_limits(&mut custom, &default);
+
+        assert_eq!(
+            custom
+                .max_file_size_by_ttl_hours
+                .as_ref()
+                .and_then(|caps| caps.get("720")),
+            Some(&(100 * 1024 * 1024))
+        );
     }
 
     #[test]
