@@ -51,6 +51,7 @@ const MIGRATIONS: &[(&str, fn(&Connection) -> Result<()>)] = &[
     ("fetch_jobs.total_bytes", m18_fetch_jobs_total_bytes),
     ("host_nodes", m19_host_nodes),
     ("files.peer_metadata", m20_files_peer_metadata),
+    ("host_api_keys", m21_host_api_keys),
 ];
 
 fn m14_ip_geolocation(conn: &Connection) -> Result<()> {
@@ -607,5 +608,24 @@ fn create_base_schema(conn: &Connection) -> Result<()> {
         CREATE INDEX IF NOT EXISTS idx_fetch_jobs_status_updated ON fetch_jobs(status, updated_at);",
     )?;
 
+    Ok(())
+}
+
+/// Host API keys are hashed at rest; juicehost compares SHA-256 digests.
+fn m21_host_api_keys(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS host_api_keys (
+            id           INTEGER PRIMARY KEY AUTOINCREMENT,
+            label        TEXT NOT NULL,
+            key_hash     TEXT NOT NULL UNIQUE,
+            key_prefix   TEXT NOT NULL,
+            enabled      INTEGER NOT NULL DEFAULT 1,
+            created_by   TEXT NOT NULL DEFAULT '',
+            created_at   INTEGER NOT NULL DEFAULT (unixepoch()),
+            revoked_by   TEXT,
+            revoked_at   INTEGER
+        );
+        CREATE INDEX IF NOT EXISTS idx_host_api_keys_active ON host_api_keys(enabled);",
+    )?;
     Ok(())
 }

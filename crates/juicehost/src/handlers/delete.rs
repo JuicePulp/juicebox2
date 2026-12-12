@@ -27,7 +27,9 @@ pub async fn delete_file(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Result<StatusCode, JuicehostError> {
-    let capability = required_file_capability(&headers, &state.api_key)?;
+    let capability = required_file_capability(&headers, state.api_key_configured(), |key| {
+        state.api_key_valid(key)
+    })?;
 
     if !is_valid_id(&id) {
         return Err(JuicehostError::BadRequest);

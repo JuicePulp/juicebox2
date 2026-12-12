@@ -241,6 +241,7 @@ fn main() {
             .route("/admin/files", get(handlers::admin_files))
             .route("/admin/bans", get(handlers::admin_bans))
             .route("/admin/hosters", get(handlers::admin_hosters))
+            .route("/admin/api-keys", get(handlers::admin_api_keys))
             .route("/admin/reports", get(handlers::admin_reports))
             .route("/admin/feedback", get(handlers::admin_feedback))
             .route("/admin/announcement", get(handlers::admin_announcement))

@@ -33,6 +33,7 @@ import { esc } from "./util.js?v=2.2.0-r10";
                 '<p><a href="/admin/announcement">Site announcement</a></p><br />' +
                 '<p><a href="/admin/bans">Manage banned IPs</a></p>' +
                 '<p><a href="/admin/hosters">Manage known hosters</a></p>' +
+                '<p><a href="/admin/api-keys">Manage host API keys</a></p>' +
                 "<br /><hr><br />" +
                 '<p><a href="/">Back to upload</a> - <a href="/admin/logout" id="logout-link">Logout</a></p>';
             const logoutEl = document.getElementById("logout-link");

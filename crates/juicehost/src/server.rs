@@ -27,8 +27,6 @@ async fn fallback_404() -> impl IntoResponse {
     crate::error::not_found_html()
 }
 
-use juiceutils::constant_time_eq;
-
 async fn ban_check_middleware(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -54,7 +52,7 @@ async fn require_api_key(
     req: Request<Body>,
     next: middleware::Next,
 ) -> Response {
-    if state.api_key.is_empty() {
+    if !state.api_key_configured() {
         if state.allow_no_auth {
             return next.run(req).await;
         }
@@ -68,7 +66,7 @@ async fn require_api_key(
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
 
-    if !constant_time_eq(&state.api_key, provided_key) {
+    if !state.api_key_valid(provided_key) {
         tracing::warn!("auth: invalid api key attempt from [redacted]");
         return JuicehostError::Unauthorized.into_response();
     }
@@ -96,7 +94,7 @@ async fn require_api_key_or_capability(
     req: Request<Body>,
     next: middleware::Next,
 ) -> Response {
-    if state.api_key.is_empty() {
+    if !state.api_key_configured() {
         // with no shared key, the header's presence is the only credential here;
         // handlers verify the capability
         let has_capability = req
@@ -118,12 +116,12 @@ async fn require_api_key_or_ticket(
     req: Request<Body>,
     next: middleware::Next,
 ) -> impl IntoResponse {
-    if !state.api_key.is_empty()
+    if state.api_key_configured()
         && let Some(provided_key) = req
             .headers()
             .get(juiceproto::headers::HOST_API_KEY)
             .and_then(|v| v.to_str().ok())
-        && constant_time_eq(&state.api_key, provided_key)
+        && state.api_key_valid(provided_key)
     {
         return next.run(req).await;
     }

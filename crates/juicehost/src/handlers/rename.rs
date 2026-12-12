@@ -44,7 +44,9 @@ pub async fn rename_file(
         return Err(JuicehostError::BadRequest);
     }
 
-    let capability = required_file_capability(&headers, &state.api_key)?;
+    let capability = required_file_capability(&headers, state.api_key_configured(), |key| {
+        state.api_key_valid(key)
+    })?;
 
     state
         .storage

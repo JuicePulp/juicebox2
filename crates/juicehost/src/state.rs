@@ -4,6 +4,7 @@ use std::{
 };
 
 use dashmap::DashMap;
+use sha2::{Digest, Sha256};
 
 use crate::{
     config::{AudioEmbedSettings, Config},
@@ -22,6 +23,10 @@ pub struct AppState {
     /// Expected in `x-juicehost-api-key`; empty allows only capability/ticket
     /// requests unless `allow_no_auth`.
     pub api_key: String,
+
+    /// SHA-256 hashes of the keys managed in juiceback, refreshed at runtime.
+    /// `None` until a fetch succeeds; a non-empty list overrides `api_key`.
+    pub api_key_hashes: Arc<std::sync::RwLock<Option<Vec<String>>>>,
 
     pub allow_no_auth: bool,
 
@@ -102,6 +107,7 @@ impl AppState {
         Self {
             storage,
             api_key: config.api_key.clone(),
+            api_key_hashes: Arc::new(std::sync::RwLock::new(None)),
             allow_no_auth: config.allow_no_auth,
             allowed_origins: config.allowed_origins.clone(),
             min_free_space_bytes: config.min_free_space_bytes,
@@ -166,5 +172,82 @@ impl AppState {
             audio_embed_locks: Arc::new(DashMap::new()),
             live_uploads: LiveUploads::new(),
         }
+    }
+
+    fn with_api_key_hashes<R>(&self, f: impl FnOnce(Option<&[String]>) -> R) -> R {
+        let guard = self
+            .api_key_hashes
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        f(guard.as_deref())
+    }
+
+    /// True when either the static key or a fetched override list can
+    /// authenticate requests.
+    #[must_use]
+    pub fn api_key_configured(&self) -> bool {
+        self.with_api_key_hashes(|hashes| hashes.is_some_and(|h| !h.is_empty()))
+            || !self.api_key.is_empty()
+    }
+
+    /// A non-empty fetched list fully overrides the static key; otherwise the
+    /// static key (if any) is checked. Comparison is constant time.
+    #[must_use]
+    pub fn api_key_valid(&self, provided: &str) -> bool {
+        self.with_api_key_hashes(|hashes| key_matches(hashes, &self.api_key, provided))
+    }
+
+    /// Replaces the override list with the latest juiceback snapshot.
+    pub fn set_api_key_hashes(&self, hashes: Vec<String>) {
+        let mut guard = self
+            .api_key_hashes
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *guard = Some(hashes);
+    }
+}
+
+/// A non-empty override list wins outright; an empty or missing one falls back
+/// to the static key.
+fn key_matches(overrides: Option<&[String]>, static_key: &str, provided: &str) -> bool {
+    match overrides {
+        Some(hashes) if !hashes.is_empty() => {
+            let digest = hex::encode(Sha256::digest(provided.as_bytes()));
+            hashes
+                .iter()
+                .any(|hash| juiceutils::constant_time_eq(hash, &digest))
+        }
+        _ => !static_key.is_empty() && juiceutils::constant_time_eq(static_key, provided),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use sha2::{Digest, Sha256};
+
+    use super::key_matches;
+
+    fn hash(key: &str) -> String {
+        hex::encode(Sha256::digest(key.as_bytes()))
+    }
+
+    #[test]
+    fn static_key_is_used_without_overrides() {
+        assert!(key_matches(None, "static", "static"));
+        assert!(!key_matches(None, "static", "other"));
+        assert!(!key_matches(None, "", ""));
+    }
+
+    #[test]
+    fn empty_override_list_falls_back_to_static_key() {
+        assert!(key_matches(Some(&[]), "static", "static"));
+    }
+
+    #[test]
+    fn non_empty_override_list_replaces_static_key() {
+        let hashes = [hash("managed")];
+        assert!(key_matches(Some(&hashes), "static", "managed"));
+        assert!(!key_matches(Some(&hashes), "static", "static"));
+        assert!(!key_matches(Some(&hashes), "static", "wrong"));
     }
 }

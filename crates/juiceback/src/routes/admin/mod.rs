@@ -8,6 +8,7 @@ use tower_governor::{GovernorLayer, governor::GovernorConfigBuilder};
 use crate::{state::AppState, utils::TrustedClientIpKeyExtractor};
 
 pub mod announcement;
+pub mod api_keys;
 pub mod auth;
 pub mod bans;
 pub mod common;
@@ -19,6 +20,10 @@ pub mod stats;
 
 pub use announcement::{
     AnnouncementRequest, AnnouncementResponse, get_announcement_handler, put_announcement_handler,
+};
+pub use api_keys::{
+    AdminApiKeysResponse, CreateApiKeyRequest, CreateApiKeyResponse, create_api_key_handler,
+    list_api_keys_handler, revoke_api_key_handler,
 };
 pub use auth::{
     CheckResponse, LoginRequest, LoginResponse, check_handler, login_handler, logout_handler,
@@ -162,5 +167,13 @@ pub fn admin_routes(trusted_proxy_cidrs: &[juiceutils::proxy::IpCidr]) -> Router
         .route(
             "/api/admin/hosters/{host}/ban",
             axum::routing::post(ban_hoster_handler).delete(unban_hoster_handler),
+        )
+        .route(
+            "/api/admin/api-keys",
+            axum::routing::get(list_api_keys_handler).post(create_api_key_handler),
+        )
+        .route(
+            "/api/admin/api-keys/{id}",
+            axum::routing::delete(revoke_api_key_handler),
         )
 }

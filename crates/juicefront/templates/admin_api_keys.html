@@ -1,0 +1,25 @@
+<h1>Host API Keys</h1>
+<p><a href="/admin">Back to Admin Panel</a></p>
+<br>
+<div>
+<h2>Create a key</h2>
+<form id="create-key-form">
+<fieldset>
+<legend>New host API key</legend>
+<label>Label <input type="text" id="key-label" name="label" placeholder="e.g. juicehost-1" maxlength="100"></label>
+<br><br>
+<button type="submit">Create key</button>
+</fieldset>
+</form>
+<p id="create-key-status" aria-live="polite"></p>
+<div id="new-key-box" hidden>
+<p><strong>Copy this key now - it will not be shown again:</strong></p>
+<pre id="new-key-value"></pre>
+</div>
+</div>
+<br>
+<div class="admin-toolbar">
+<button class="btn btn-primary" id="refresh-btn">Refresh</button>
+</div>
+<div id="api-keys-list"><p>Loading...</p></div>
+<div class="admin-status" id="api-keys-status"></div>

@@ -72,7 +72,9 @@ pub async fn concat_files(
         .try_acquire_owned()
         .map_err(|_| JuicehostError::ServiceUnavailable)?;
 
-    let capability = required_file_capability(&headers, &state.api_key)?;
+    let capability = required_file_capability(&headers, state.api_key_configured(), |key| {
+        state.api_key_valid(key)
+    })?;
 
     state
         .storage

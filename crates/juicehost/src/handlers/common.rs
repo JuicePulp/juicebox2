@@ -26,13 +26,14 @@ pub(crate) fn optional_file_capability(headers: &HeaderMap) -> Option<String> {
 /// leaving capabilities as the only way in.
 pub(crate) fn required_file_capability(
     headers: &HeaderMap,
-    api_key: &str,
+    api_key_configured: bool,
+    api_key_valid: impl Fn(&str) -> bool,
 ) -> Result<Option<String>, JuicehostError> {
     let has_api_key = headers
         .get(juiceproto::headers::HOST_API_KEY)
         .and_then(|v| v.to_str().ok())
-        .is_some_and(|provided| juiceutils::constant_time_eq(api_key, provided));
-    if !api_key.is_empty() && has_api_key {
+        .is_some_and(|provided| api_key_valid(provided));
+    if api_key_configured && has_api_key {
         return Ok(None);
     }
     optional_file_capability(headers)

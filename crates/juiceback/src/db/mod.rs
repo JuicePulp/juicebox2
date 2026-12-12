@@ -1,4 +1,5 @@
 pub mod announcements;
+pub mod api_keys;
 pub mod auth;
 pub mod bans;
 pub mod clients;
@@ -21,6 +22,7 @@ pub mod types;
 mod tests;
 
 pub use announcements::*;
+pub use api_keys::*;
 pub use auth::*;
 pub use bans::*;
 pub use clients::*;
