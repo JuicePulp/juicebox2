@@ -31,6 +31,9 @@ danger_level = "high"
 # Env override: JUICEHOST_ALLOW_NO_AUTH
 allow_no_auth = false
 # Internal API key. Env-only, no TOML key: JUICEHOST_API_KEY
+# Keys created in the juiceback admin panel (Admin -> Host API Keys) override
+# this value while at least one is active; it stays the bootstrap secret used
+# to fetch them and the fallback when none are active or juiceback is down.
 # Upload-ticket signing key. Env-only: TICKET_JWT_SECRET, then JWT_SECRET,
 # then JUICEHOST_API_KEY. Both services must resolve the same value.
 

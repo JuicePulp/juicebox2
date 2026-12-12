@@ -108,6 +108,7 @@ fn main() {
         }
 
         let state = Arc::new(AppState::new(&config, storage));
+        juicehost::api_keys::spawn_refresher(Arc::clone(&state));
         juicehost::handlers::stats::start_flusher(Arc::clone(&state));
         juicehost::handlers::audio_embed::spawn_pruner(Arc::clone(&state));
 

@@ -66,6 +66,20 @@ pub struct HosterRecord {
     pub banned_at: Option<i64>,
 }
 
+/// Admin-managed key for juicehost's internal API. The secret itself is only
+/// shown once at creation; `key_prefix` identifies it afterwards.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct HostApiKeyRecord {
+    pub id: i64,
+    pub label: String,
+    pub key_prefix: String,
+    pub enabled: bool,
+    pub created_by: String,
+    pub created_at: i64,
+    pub revoked_by: String,
+    pub revoked_at: Option<i64>,
+}
+
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct Announcement {
     pub id: i64,

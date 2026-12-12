@@ -13,8 +13,11 @@ use crate::{
     storage::{R2Store, valid_component as is_valid_id},
 };
 
-fn freeze_auth(headers: &HeaderMap, api_key: &str) -> Result<Option<String>, JuicehostError> {
-    required_file_capability(headers, api_key).map_err(|e| {
+fn freeze_auth(headers: &HeaderMap, state: &AppState) -> Result<Option<String>, JuicehostError> {
+    required_file_capability(headers, state.api_key_configured(), |key| {
+        state.api_key_valid(key)
+    })
+    .map_err(|e| {
         tracing::warn!("auth: rejected freeze request - invalid API key or capability");
         e
     })
@@ -41,7 +44,7 @@ pub async fn freeze_file(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Result<Json<serde_json::Value>, JuicehostError> {
-    let capability = freeze_auth(&headers, &state.api_key)?;
+    let capability = freeze_auth(&headers, &state)?;
 
     if !is_valid_id(&id) {
         return Err(JuicehostError::BadRequest);
@@ -86,7 +89,7 @@ pub async fn unfreeze_file(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Result<Json<serde_json::Value>, JuicehostError> {
-    let capability = freeze_auth(&headers, &state.api_key)?;
+    let capability = freeze_auth(&headers, &state)?;
 
     if !is_valid_id(&id) {
         return Err(JuicehostError::BadRequest);
@@ -114,22 +117,23 @@ mod tests {
         headers
     }
 
+    fn auth(headers: &HeaderMap, configured: bool) -> Result<Option<String>, JuicehostError> {
+        required_file_capability(headers, configured, |key| key == "secret")
+    }
+
     #[test]
     fn freeze_auth_rejects_missing_key_and_capability() {
-        assert!(freeze_auth(&HeaderMap::new(), "secret").is_err());
+        assert!(auth(&HeaderMap::new(), true).is_err());
     }
 
     #[test]
     fn freeze_auth_rejects_wrong_key_without_capability() {
-        assert!(freeze_auth(&key_headers("wrong"), "secret").is_err());
+        assert!(auth(&key_headers("wrong"), true).is_err());
     }
 
     #[test]
     fn freeze_auth_accepts_exact_key() {
-        assert!(matches!(
-            freeze_auth(&key_headers("secret"), "secret"),
-            Ok(None)
-        ));
+        assert!(matches!(auth(&key_headers("secret"), true), Ok(None)));
     }
 
     #[test]
@@ -137,14 +141,14 @@ mod tests {
         let mut headers = key_headers("wrong");
         headers.insert("x-juicehost-file-capability", "tok".parse().unwrap());
         assert!(matches!(
-            freeze_auth(&headers, "secret"),
+            auth(&headers, true),
             Ok(Some(cap)) if cap == "tok"
         ));
     }
 
     #[test]
     fn freeze_auth_fails_closed_without_configured_key_or_capability() {
-        assert!(freeze_auth(&HeaderMap::new(), "").is_err());
+        assert!(auth(&HeaderMap::new(), false).is_err());
     }
 
     #[test]
@@ -152,7 +156,7 @@ mod tests {
         let mut headers = HeaderMap::new();
         headers.insert("x-juicehost-file-capability", "tok".parse().unwrap());
         assert!(matches!(
-            freeze_auth(&headers, ""),
+            auth(&headers, false),
             Ok(Some(cap)) if cap == "tok"
         ));
     }

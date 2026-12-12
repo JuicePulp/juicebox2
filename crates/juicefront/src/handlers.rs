@@ -2262,6 +2262,12 @@ const ADMIN_HOSTERS: AdminPage = AdminPage {
     scripts: &["/static/js/admin-hosters.js"],
 };
 
+const ADMIN_API_KEYS: AdminPage = AdminPage {
+    page: "api_keys",
+    title: "API Keys - Admin - Juicebox",
+    scripts: &["/static/js/admin-api-keys.js"],
+};
+
 const ADMIN_REPORTS: AdminPage = AdminPage {
     page: "reports",
     title: "Reports - Admin - Juicebox",
@@ -2316,6 +2322,10 @@ pub async fn admin_bans() -> Response<Body> {
 
 pub async fn admin_hosters() -> Response<Body> {
     admin_html(ADMIN_HOSTERS)
+}
+
+pub async fn admin_api_keys() -> Response<Body> {
+    admin_html(ADMIN_API_KEYS)
 }
 
 pub async fn admin_reports() -> Response<Body> {

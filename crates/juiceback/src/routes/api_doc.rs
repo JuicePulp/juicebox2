@@ -1,15 +1,17 @@
 use utoipa::OpenApi;
 
 use crate::{
-    db::{BanRecord, FeedbackRecord, HosterRecord, ReportRecord},
+    db::{BanRecord, FeedbackRecord, HostApiKeyRecord, HosterRecord, ReportRecord},
     routes::{
         admin::{
-            AdminBansResponse, AdminFeedbackEntry, AdminFeedbackResponse, AdminFileEntry,
-            AdminFilesResponse, AdminHostersResponse, AdminReportEntry, AdminReportsResponse,
-            AdminStatsOverview, AnnouncementRequest, AnnouncementResponse, BanExportEntry,
-            BanExportResponse, BanImportEntry, BanImportRequest, BanImportResponse, BanIpRequest,
-            CheckResponse, HosterBanRequest, LoginRequest, LoginResponse,
+            AdminApiKeysResponse, AdminBansResponse, AdminFeedbackEntry, AdminFeedbackResponse,
+            AdminFileEntry, AdminFilesResponse, AdminHostersResponse, AdminReportEntry,
+            AdminReportsResponse, AdminStatsOverview, AnnouncementRequest, AnnouncementResponse,
+            BanExportEntry, BanExportResponse, BanImportEntry, BanImportRequest, BanImportResponse,
+            BanIpRequest, CheckResponse, CreateApiKeyRequest, CreateApiKeyResponse,
+            HosterBanRequest, LoginRequest, LoginResponse,
         },
+        api_keys::InternalApiKeysResponse,
         manage::{
             ClientFilesRequest, ClientFilesResponse, FileInfoResponse, OwnedFilesRequest,
             OwnedFilesResponse, RenewRequest, RenewResponse,
@@ -115,6 +117,10 @@ use crate::{
         crate::routes::admin::hosters::list_hosters_handler,
         crate::routes::admin::hosters::ban_hoster_handler,
         crate::routes::admin::hosters::unban_hoster_handler,
+        crate::routes::admin::api_keys::list_api_keys_handler,
+        crate::routes::admin::api_keys::create_api_key_handler,
+        crate::routes::admin::api_keys::revoke_api_key_handler,
+        crate::routes::api_keys::internal_api_keys_handler,
     ),
     components(schemas(
 
@@ -157,6 +163,11 @@ use crate::{
         BanRecord,
         AdminHostersResponse,
         HosterRecord,
+        AdminApiKeysResponse,
+        CreateApiKeyRequest,
+        CreateApiKeyResponse,
+        HostApiKeyRecord,
+        InternalApiKeysResponse,
         AnnouncementResponse,
         AnnouncementRequest,
 

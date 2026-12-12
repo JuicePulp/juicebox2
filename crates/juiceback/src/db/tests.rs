@@ -1222,3 +1222,35 @@ fn embed_cooldown_gates_repeat_attempts() {
     super::promo::record_embed_attempt(&conn, "e1", 20_000).unwrap();
     assert!(!super::promo::embed_attempt_due(&conn, "e1", 20_001, 21_600).unwrap());
 }
+
+#[test]
+fn host_api_keys_are_listed_and_revocable() {
+    let conn = Connection::open_in_memory().unwrap();
+    init_db(&conn).unwrap();
+    let id = create_host_api_key(&conn, "first", "hash-a", "jbk_aaaaaaaa", "admin").unwrap();
+    create_host_api_key(&conn, "second", "hash-b", "jbk_bbbbbbbb", "admin").unwrap();
+
+    let keys = list_host_api_keys(&conn).unwrap();
+    assert_eq!(keys.len(), 2);
+    assert!(keys.iter().all(|key| key.enabled));
+    assert_eq!(
+        list_active_host_api_key_hashes(&conn).unwrap(),
+        vec!["hash-a".to_string(), "hash-b".to_string()]
+    );
+
+    assert!(revoke_host_api_key(&conn, id, "admin").unwrap());
+    assert!(!revoke_host_api_key(&conn, id, "admin").unwrap());
+
+    assert_eq!(
+        list_active_host_api_key_hashes(&conn).unwrap(),
+        vec!["hash-b".to_string()]
+    );
+    let revoked = list_host_api_keys(&conn)
+        .unwrap()
+        .into_iter()
+        .find(|key| key.id == id)
+        .unwrap();
+    assert!(!revoked.enabled);
+    assert_eq!(revoked.revoked_by, "admin");
+    assert!(revoked.revoked_at.is_some());
+}

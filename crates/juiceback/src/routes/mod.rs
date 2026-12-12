@@ -22,6 +22,7 @@ use crate::{
 
 pub mod admin;
 pub mod api_doc;
+pub mod api_keys;
 pub mod fetch;
 pub mod gateway;
 pub mod health;
@@ -347,6 +348,10 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             get(manage::resolve_alias_handler),
         )
         .route("/internal/ban-snapshot", get(ban_snapshot_handler))
+        .route(
+            "/internal/api-keys",
+            get(api_keys::internal_api_keys_handler),
+        )
         .route("/internal/stats/hit", post(stats::hit_handler))
         .route("/internal/stats/hit-batch", post(stats::hit_batch_handler))
         .route("/internal/stats/visit", post(stats::visit_handler))

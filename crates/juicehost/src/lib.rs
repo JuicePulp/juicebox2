@@ -1,4 +1,5 @@
 pub mod api_doc;
+pub mod api_keys;
 pub mod ban;
 pub mod config;
 pub mod error;
