@@ -17,6 +17,18 @@ use crate::{auth, db, error::AppError, state::AppState, utils::ClientIp};
 const MAX_FAILURES: u32 = 5;
 const LOCKOUT_SECS: i64 = 600;
 
+/// A precomputed Argon2id hash with the same parameters as real admin hashes.
+/// Used for unknown usernames so verification always costs the same amount of
+/// time; otherwise a missing account returns noticeably faster and reveals
+/// which admin names exist.
+fn dummy_hash() -> &'static str {
+    static DUMMY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    DUMMY.get_or_init(|| {
+        auth::hash_password("juicebox-login-timing-equalization-dummy-password")
+            .expect("dummy Argon2 hash must be valid")
+    })
+}
+
 #[derive(Deserialize, ToSchema)]
 pub struct LoginRequest {
     pub username: String,
@@ -121,24 +133,19 @@ pub async fn login_handler(
             db::get_admin_by_username(db, &username_for_db)
         })
         .await?;
-    let Some(user) = user else {
-        // Record unknown usernames too, so lockout and timing do not reveal accounts.
-        state
-            .db_call("insert_failed_login", {
-                let uname = username.clone();
-                let missing_user_ip_hash = ip_hash.clone();
-                move |db| db::insert_failed_login_for_ip(db, &uname, &missing_user_ip_hash)
-            })
-            .await?;
-        return Err(AppError::Unauthorized("invalid credentials".into()));
-    };
-
+    // Always run an Argon2 verification, even for an unknown username, so
+    // timing does not reveal which accounts exist. Record failures for unknown
+    // users too, so lockout behaves identically for both cases.
+    let hash = user
+        .as_ref()
+        .map(|user| user.password_hash.clone())
+        .unwrap_or_else(|| dummy_hash().to_owned());
     let password = form.password.clone();
-    let hash = user.password_hash.clone();
     let valid = tokio::task::spawn_blocking(move || auth::verify_password(&password, &hash))
         .await
         .map_err(|_| AppError::Internal("password verification task panicked".into()))?
         .map_err(AppError::Internal)?;
+    let valid = user.is_some() && valid;
 
     if !valid {
         let uname = username.clone();
@@ -150,6 +157,9 @@ pub async fn login_handler(
             .await?;
         return Err(AppError::Unauthorized("invalid credentials".into()));
     }
+    // `valid` is false when the account was missing, so a successful login
+    // always has a user here.
+    let user = user.expect("valid login implies an existing admin user");
 
     let uname = username.clone();
     let success_ip_hash = ip_hash.clone();

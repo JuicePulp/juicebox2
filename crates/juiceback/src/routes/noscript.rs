@@ -61,6 +61,13 @@ pub async fn report_submit_handler(
     {
         return Err(AppError::InvalidMultipart);
     }
+    // Reports are rendered as links in the admin UI. Reject non-http(s)
+    // schemes here as defense in depth against `javascript:` URLs.
+    if !url::Url::parse(file_url).is_ok_and(|parsed| matches!(parsed.scheme(), "http" | "https")) {
+        return Err(AppError::BadRequest(
+            "file_url must be an http(s) URL".into(),
+        ));
+    }
 
     let reporter_ip = Some(client_ip.0.to_string());
     let encrypted_ip = reporter_ip

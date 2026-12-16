@@ -574,8 +574,50 @@ async fn load_text_head(
     text_head_from_bytes(&bytes)
 }
 
+/// Builds a one-shot client pinned to the public addresses of `url`'s host.
+///
+/// `storage_host` originates from an uploader-controlled field, so a plain
+/// fetch would allow DNS rebinding into internal services even with redirects
+/// disabled. Re-resolve, re-check, and pin the exact addresses at fetch time.
+async fn validated_preview_client(url: &str) -> Option<(String, reqwest::Client)> {
+    let parsed = url::Url::parse(url).ok()?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return None;
+    }
+    if parsed.username() != "" || parsed.password().is_some() {
+        return None;
+    }
+    let host = parsed.host_str()?;
+    if juiceutils::host::is_blocked_host(host) {
+        return None;
+    }
+    let port = parsed.port_or_known_default()?;
+    let literal = host.parse::<std::net::IpAddr>().ok();
+    let addrs: Vec<std::net::SocketAddr> = if let Some(ip) = literal {
+        vec![std::net::SocketAddr::new(ip, port)]
+    } else {
+        tokio::net::lookup_host((host, port)).await.ok()?.collect()
+    };
+    if addrs.is_empty()
+        || !addrs
+            .iter()
+            .all(|socket| juiceutils::host::is_public_ip(socket.ip()))
+    {
+        return None;
+    }
+    let mut builder = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(2))
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none());
+    if literal.is_none() {
+        builder = builder.resolve_to_addrs(host, &addrs);
+    }
+    let client = builder.build().ok()?;
+    Some((parsed.to_string(), client))
+}
+
 async fn load_remote_text_head(
-    state: &AppState,
+    _state: &AppState,
     location: &super::route::RemoteLocation,
     id: &str,
     size: u64,
@@ -597,8 +639,8 @@ async fn load_remote_text_head(
         }
         format!("{}/f/{}", storage_host.trim_end_matches('/'), id)
     };
-    let response = state
-        .backend_client
+    let (url, client) = validated_preview_client(&url).await?;
+    let response = client
         .get(url)
         .header(header::RANGE, format!("bytes=0-{}", end.saturating_sub(1)))
         .send()
@@ -2044,5 +2086,30 @@ mod tests {
         );
         assert_eq!(resolved_display_name(None, "abc123.mp4"), "abc123.mp4");
         assert_eq!(resolved_display_name(None, ""), "file");
+    }
+
+    #[tokio::test]
+    async fn preview_client_rejects_private_and_loopback_targets() {
+        for url in [
+            "http://127.0.0.1/latest/meta-data/",
+            "http://169.254.169.254/latest/meta-data/",
+            "http://10.0.0.5/internal",
+            "http://[::1]/internal",
+            "http://metadata.google.internal/computeMetadata/v1/",
+            "file:///etc/passwd",
+        ] {
+            assert!(
+                validated_preview_client(url).await.is_none(),
+                "must not fetch internal target: {url}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn preview_client_accepts_a_public_target() {
+        // A public IP literal needs no DNS, keeping this test hermetic.
+        assert!(validated_preview_client("https://1.1.1.1/f/abc123.txt")
+            .await
+            .is_some());
     }
 }

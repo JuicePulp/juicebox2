@@ -359,7 +359,7 @@ async fn tus_create(
     app: &axum::Router,
     metadata: &str,
     total_length: u64,
-) -> (StatusCode, Option<String>) {
+) -> (StatusCode, Option<String>, Option<String>) {
     let resp = app
         .clone()
         .oneshot(
@@ -380,7 +380,15 @@ async fn tus_create(
         .get("location")
         .and_then(|v| v.to_str().ok())
         .map(str::to_string);
-    (status, location)
+    // A real client sends this cookie back on every PATCH; without it each
+    // oneshot gets a new anonymous identity and looks like a different uploader.
+    let cookie = resp
+        .headers()
+        .get("set-cookie")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.split(';').next())
+        .map(str::to_string);
+    (status, location, cookie)
 }
 
 async fn tus_patch(
@@ -388,19 +396,20 @@ async fn tus_patch(
     location: &str,
     offset: u64,
     chunk: &[u8],
+    cookie: Option<&str>,
 ) -> (StatusCode, Value) {
+    let mut builder = Request::builder()
+        .method("PATCH")
+        .uri(location)
+        .header("Tus-Resumable", "1.0.0")
+        .header("Upload-Offset", offset.to_string())
+        .header("content-type", "application/offset+octet-stream");
+    if let Some(cookie) = cookie {
+        builder = builder.header("cookie", cookie);
+    }
     let resp = app
         .clone()
-        .oneshot(
-            Request::builder()
-                .method("PATCH")
-                .uri(location)
-                .header("Tus-Resumable", "1.0.0")
-                .header("Upload-Offset", offset.to_string())
-                .header("content-type", "application/offset+octet-stream")
-                .body(Body::from(chunk.to_vec()))
-                .unwrap(),
-        )
+        .oneshot(builder.body(Body::from(chunk.to_vec())).unwrap())
         .await
         .unwrap();
     let status = resp.status();
@@ -435,14 +444,21 @@ async fn tus_protected_roundtrip_spools_then_encrypts() {
         ("mimetype", "text/plain"),
         ("password", PASSWORD),
     ]);
-    let (status, location) = tus_create(&app, &meta, PLAINTEXT.len() as u64).await;
+    let (status, location, cookie) = tus_create(&app, &meta, PLAINTEXT.len() as u64).await;
     assert_eq!(status, StatusCode::CREATED);
     let location = location.unwrap();
 
     let mid = PLAINTEXT.len() / 2;
-    let (status, _) = tus_patch(&app, &location, 0, &PLAINTEXT[..mid]).await;
+    let (status, _) = tus_patch(&app, &location, 0, &PLAINTEXT[..mid], cookie.as_deref()).await;
     assert_eq!(status, StatusCode::NO_CONTENT);
-    let (status, json) = tus_patch(&app, &location, mid as u64, &PLAINTEXT[mid..]).await;
+    let (status, json) = tus_patch(
+        &app,
+        &location,
+        mid as u64,
+        &PLAINTEXT[mid..],
+        cookie.as_deref(),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "completion failed: {json}");
     assert_eq!(json["protected"], true);
     assert_eq!(json["is_encrypted"], true);
@@ -476,7 +492,7 @@ async fn tus_parallel_with_password_is_rejected() {
         b64("0"),
         b64("2"),
     );
-    let (status, _) = tus_create(&app, &meta, 100).await;
+    let (status, _, _) = tus_create(&app, &meta, 100).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
 
@@ -520,10 +536,10 @@ async fn tus_adopts_protected_reservation() {
         ("reserve_id", id),
         ("delete_token", token),
     ]);
-    let (status, location) = tus_create(&app, &meta, PLAINTEXT.len() as u64).await;
+    let (status, location, cookie) = tus_create(&app, &meta, PLAINTEXT.len() as u64).await;
     assert_eq!(status, StatusCode::CREATED, "{location:?}");
     let location = location.unwrap();
-    let (status, json) = tus_patch(&app, &location, 0, PLAINTEXT).await;
+    let (status, json) = tus_patch(&app, &location, 0, PLAINTEXT, cookie.as_deref()).await;
     assert_eq!(status, StatusCode::OK, "completion failed: {json}");
     assert_eq!(json["protected"], true);
 

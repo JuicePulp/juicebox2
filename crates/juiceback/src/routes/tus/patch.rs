@@ -17,7 +17,7 @@ use super::{
     state::{await_storage_push, spawn_push_task},
     types::TusUploadMeta,
 };
-use crate::{error::AppError, state::AppState};
+use crate::{error::AppError, routes::UserId, state::AppState};
 
 /// `204` with the new offset, `200` with the file JSON at the end, or `202`
 /// when only a parallel part finished.
@@ -42,6 +42,7 @@ use crate::{error::AppError, state::AppState};
 )]
 pub async fn patch_upload_handler(
     State(state): State<Arc<AppState>>,
+    UserId(user_id): UserId,
     Path(id): Path<String>,
     headers: HeaderMap,
     body: Body,
@@ -55,7 +56,14 @@ pub async fn patch_upload_handler(
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.parse::<u64>().ok());
     let started = std::time::Instant::now();
-    let res = patch_upload_handler_impl(State(state), Path(id.clone()), headers, body).await;
+    let res = patch_upload_handler_impl(
+        State(state),
+        UserId(user_id),
+        Path(id.clone()),
+        headers,
+        body,
+    )
+    .await;
     let elapsed = started.elapsed();
     match &res {
         Ok(r) => {
@@ -131,10 +139,12 @@ pub(super) fn decode_gzip_bounded(raw: Vec<u8>, cap: usize) -> Result<Bytes, App
 #[tracing::instrument(skip_all)]
 async fn patch_upload_handler_impl(
     State(state): State<Arc<AppState>>,
+    UserId(user_id): UserId,
     Path(id): Path<String>,
     headers: HeaderMap,
     body: Body,
 ) -> Result<Response, AppError> {
+    super::ensure_upload_owner(&state, &id, &user_id)?;
     let upload_offset = headers
         .get("upload-offset")
         .and_then(|v| v.to_str().ok())

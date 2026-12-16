@@ -239,7 +239,13 @@ pub(crate) async fn finalize_concat(
     };
 
     let owned_record = record.clone();
-    let owner = meta.user_id.clone();
+    // Ownership follows the session creator, not whichever part happened to
+    // finish last. `create` also rejects cross-user parts as defense in depth.
+    let owner = state
+        .part_sessions
+        .get(session_id)
+        .map(|session| session.user_id.clone())
+        .unwrap_or_else(|| meta.user_id.clone());
     state
         .db_call("own_parallel_tus_file", move |db| {
             db::add_client_file(db, &owner, &owned_record)

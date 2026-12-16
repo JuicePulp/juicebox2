@@ -1,10 +1,10 @@
 <div id="server-config" hidden data-version="{{ asset_version }}" data-quick-link="{% if flags.quick_link %}true{% else %}false{% endif %}" data-custom-id="{% if flags.custom_id %}true{% else %}false{% endif %}" data-cobalt="{% if flags.cobalt %}true{% else %}false{% endif %}" data-upload-mode="{{ upload_mode }}" data-danger-level="{{ danger_level }}" data-max-file-size-bytes="{{ max_bytes }}" data-max-file-size-by-ttl-hours="{{ max_bytes_by_ttl }}" data-allowed-ttl-hours="{{ allowed_ttl }}" data-default-ttl-hours="{{ default_ttl }}" data-public-base-url="{{ public_base_url }}"></div>
 
-<div id="share-modal" class="mdloverlay mdl-target" role="dialog" aria-modal="true" aria-labelledby="share-modal-title">
+<div id="shr" class="mdloverlay mdl-target" role="dialog" aria-modal="true" aria-labelledby="shr-title">
 <a href="#!" data-cuelume-close data-cuelume-emphasis="subtle" class="mdl-target__backdrop" aria-label="Close modal"></a>
 <div class="mdlcontent">
 <div class="mdlheader">
-<h2 id="share-modal-title" class="mdltitle"><span class="mdltitle-icon">{{ cx.icon("share", 24)|safe }}</span>{{ cx.t("share.title") }}</h2>
+<h2 id="shr-title" class="mdltitle"><span class="mdltitle-icon">{{ cx.icon("share", 24)|safe }}</span>{{ cx.t("share.title") }}</h2>
 <a href="#!" data-cuelume-close data-cuelume-emphasis="subtle" class="mdlclose" aria-label="{{ cx.t("modal.close") }}"><span>{{ cx.icon("close", 24)|safe }}</span></a>
 </div>
 <div class="mdlbody">
@@ -27,11 +27,11 @@
 </div>
 </div>
 
-<div id="shortcuts-modal" class="mdloverlay mdl-target" role="dialog" aria-modal="true" aria-labelledby="shortcuts-modal-title">
+<div id="kbd" class="mdloverlay mdl-target" role="dialog" aria-modal="true" aria-labelledby="kbd-title">
 <a href="#!" data-cuelume-close data-cuelume-emphasis="subtle" class="mdl-target__backdrop" aria-label="Close modal"></a>
 <div class="mdlcontent">
 <div class="mdlheader">
-<h2 id="shortcuts-modal-title" class="mdltitle"><span class="mdltitle-icon">{{ cx.icon("command", 24)|safe }}</span>{{ cx.t("shortcuts.title") }}</h2>
+<h2 id="kbd-title" class="mdltitle"><span class="mdltitle-icon">{{ cx.icon("command", 24)|safe }}</span>{{ cx.t("shortcuts.title") }}</h2>
 <a href="#!" data-cuelume-close data-cuelume-emphasis="subtle" class="mdlclose" aria-label="{{ cx.t("modal.close") }}"><span>{{ cx.icon("close", 24)|safe }}</span></a>
 </div>
 <div class="mdlbody">
@@ -43,15 +43,15 @@
 </div>
 </div>
 
-<div id="language-modal" class="mdloverlay mdl-target" role="dialog" aria-modal="true" aria-labelledby="language-modal-title">
+<div id="lng" class="mdloverlay mdl-target" role="dialog" aria-modal="true" aria-labelledby="lng-title">
 <a href="#!" data-cuelume-close data-cuelume-emphasis="subtle" class="mdl-target__backdrop" aria-label="Close modal"></a>
-<div class="mdlcontent language-modal">
+<div class="mdlcontent lng">
 <div class="mdlheader">
-<h2 id="language-modal-title" class="mdltitle"><span class="mdltitle-icon">{{ cx.icon("globe", 24)|safe }}</span>{{ cx.t("language.title") }}</h2>
+<h2 id="lng-title" class="mdltitle"><span class="mdltitle-icon">{{ cx.icon("globe", 24)|safe }}</span>{{ cx.t("language.title") }}</h2>
 <a href="#!" data-cuelume-close data-cuelume-emphasis="subtle" class="mdlclose" aria-label="{{ cx.t("modal.close") }}"><span>{{ cx.icon("close", 24)|safe }}</span></a>
 </div>
 <div class="mdlbody">
-<p class="language-modal__hint">{{ cx.t("language.hint") }}</p>
+<p class="lng__hint">{{ cx.t("language.hint") }}</p>
 <ul class="language-list" aria-label="{{ cx.t("language.title") }}">
 {% for l in lang_links %}<li><a class="language-option{% if l.active %} language-option--active{% endif %}" data-cuelume-select href="{{ l.href }}" data-lang-link="{{ l.code }}"><span class="language-option__label">{{ l.label }}</span><span class="language-option__code">{{ l.code }}</span></a></li>
 {% endfor %}</ul>
@@ -60,11 +60,11 @@
 </div>
 </div>
 
-<div id="pair-modal" class="mdloverlay mdl-target" role="dialog" aria-modal="true" aria-labelledby="pair-modal-title">
+<div id="pr" class="mdloverlay mdl-target" role="dialog" aria-modal="true" aria-labelledby="pr-title">
 <a href="#!" data-cuelume-close data-cuelume-emphasis="subtle" class="mdl-target__backdrop" aria-label="{{ cx.t("modal.close") }}"></a>
 <div class="mdlcontent">
 <div class="mdlheader">
-<h2 id="pair-modal-title" class="mdltitle"><span class="mdltitle-icon">{{ cx.icon("smartphone", 24)|safe }}</span>{{ cx.t("pair.title") }}</h2>
+<h2 id="pr-title" class="mdltitle"><span class="mdltitle-icon">{{ cx.icon("smartphone", 24)|safe }}</span>{{ cx.t("pair.title") }}</h2>
 <a href="#!" data-cuelume-close data-cuelume-emphasis="subtle" class="mdlclose" aria-label="{{ cx.t("modal.close") }}"><span>{{ cx.icon("close", 24)|safe }}</span></a>
 </div>
 <div class="mdlbody">
@@ -94,13 +94,11 @@
 </div>
 </div>
 </div>
-
-<span id="host-modal" class="mdl-alias" aria-hidden="true"></span>
-<div id="settings-modal" class="mdloverlay mdl-target" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title">
+<div id="cfg" class="mdloverlay mdl-target" role="dialog" aria-modal="true" aria-labelledby="cfg-title">
 <a href="#!" data-cuelume-close data-cuelume-emphasis="subtle" class="mdl-target__backdrop" aria-label="Close modal"></a>
 <div class="mdlcontent host-modal">
 <div class="mdlheader">
-<h2 id="settings-modal-title" class="mdltitle"><span class="mdltitle-icon">{{ cx.icon("settings", 24)|safe }}</span>{{ cx.t("settings.title") }}</h2>
+<h2 id="cfg-title" class="mdltitle"><span class="mdltitle-icon">{{ cx.icon("settings", 24)|safe }}</span>{{ cx.t("settings.title") }}</h2>
 <a href="#!" data-cuelume-close data-cuelume-emphasis="subtle" class="mdlclose" aria-label="{{ cx.t("modal.close") }}"><span>{{ cx.icon("close", 24)|safe }}</span></a>
 </div>
 <div class="mdlbody">

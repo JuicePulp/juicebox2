@@ -166,6 +166,17 @@ pub async fn register_handler(
     Json(payload): Json<PeerRegisterRequest>,
 ) -> Result<Json<PeerRegisterResponse>, AppError> {
     let filename = validate_register(&payload)?;
+
+    // Peer files must obey the same retention policy as regular uploads.
+    // Otherwise a device can pass an enormous `ttl_hours`, saturating
+    // `expires_at` to i64::MAX and creating a file that never expires.
+    let allowed_ttl = {
+        let jh = state.juicehost_config_or_refresh().await?;
+        jh.allowed_ttl_hours.clone()
+    };
+    const MAX_PEER_TTL_HOURS: f64 = 24.0 * 365.0;
+    let ttl_hours =
+        crate::constants::clamp_to_nearest(payload.ttl_hours, &allowed_ttl).min(MAX_PEER_TTL_HOURS);
     let relay = state
         .config
         .peer_relay_url
@@ -187,8 +198,7 @@ pub async fn register_handler(
         .filter(|token| !token.trim().is_empty())
         .or(existing_token)
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-    let expires_at =
-        now + (payload.ttl_hours * crate::constants::SECONDS_PER_HOUR_F64).round() as i64;
+    let expires_at = now + (ttl_hours * crate::constants::SECONDS_PER_HOUR_F64).round() as i64;
     let record = FileRecord::new_peer(
         payload.id.clone(),
         filename,

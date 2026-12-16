@@ -51,7 +51,7 @@ fn meta(pairs: &[(&str, &str)]) -> String {
         .join(",")
 }
 
-async fn create(app: &axum::Router, total: u64) -> String {
+async fn create(app: &axum::Router, total: u64) -> (String, Option<String>) {
     let resp = app
         .clone()
         .oneshot(
@@ -70,11 +70,19 @@ async fn create(app: &axum::Router, total: u64) -> String {
         .await
         .unwrap();
     assert_eq!(resp.status(), StatusCode::CREATED);
-    resp.headers()
+    let location = resp
+        .headers()
         .get("location")
         .and_then(|v| v.to_str().ok())
         .map(str::to_string)
-        .expect("location")
+        .expect("location");
+    let cookie = resp
+        .headers()
+        .get("set-cookie")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.split(';').next())
+        .map(str::to_string);
+    (location, cookie)
 }
 
 async fn patch(
@@ -83,20 +91,21 @@ async fn patch(
     offset: u64,
     body: Vec<u8>,
     declared: u64,
+    cookie: Option<&str>,
 ) -> (StatusCode, Value) {
+    let mut builder = Request::builder()
+        .method("PATCH")
+        .uri(uri)
+        .header("Tus-Resumable", "1.0.0")
+        .header("Upload-Offset", offset.to_string())
+        .header("content-length", declared.to_string())
+        .header("content-type", "application/offset+octet-stream");
+    if let Some(cookie) = cookie {
+        builder = builder.header("cookie", cookie);
+    }
     let resp = app
         .clone()
-        .oneshot(
-            Request::builder()
-                .method("PATCH")
-                .uri(uri)
-                .header("Tus-Resumable", "1.0.0")
-                .header("Upload-Offset", offset.to_string())
-                .header("content-length", declared.to_string())
-                .header("content-type", "application/offset+octet-stream")
-                .body(Body::from(body))
-                .unwrap(),
-        )
+        .oneshot(builder.body(Body::from(body)).unwrap())
         .await
         .unwrap();
     let status = resp.status();
@@ -109,17 +118,17 @@ async fn patch(
     )
 }
 
-async fn offset(app: &axum::Router, uri: &str) -> Option<u64> {
+async fn offset(app: &axum::Router, uri: &str, cookie: Option<&str>) -> Option<u64> {
+    let mut builder = Request::builder()
+        .method("GET")
+        .uri(uri)
+        .header("Tus-Resumable", "1.0.0");
+    if let Some(cookie) = cookie {
+        builder = builder.header("cookie", cookie);
+    }
     let resp = app
         .clone()
-        .oneshot(
-            Request::builder()
-                .method("GET")
-                .uri(uri)
-                .header("Tus-Resumable", "1.0.0")
-                .body(Body::empty())
-                .unwrap(),
-        )
+        .oneshot(builder.body(Body::empty()).unwrap())
         .await
         .unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
@@ -137,12 +146,23 @@ async fn streaming_patch_concatenates_in_order() {
     let state = state(&server);
     let app = common::mock_router(Arc::clone(&state));
 
-    let uri = create(&app, PAYLOAD.len() as u64).await;
+    let (uri, cookie) = create(&app, PAYLOAD.len() as u64).await;
     let mid = PAYLOAD.len() / 2;
 
-    let (status, _) = patch(&app, &uri, 0, PAYLOAD[..mid].to_vec(), mid as u64).await;
+    let (status, _) = patch(
+        &app,
+        &uri,
+        0,
+        PAYLOAD[..mid].to_vec(),
+        mid as u64,
+        cookie.as_deref(),
+    )
+    .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
-    assert_eq!(offset(&app, &uri).await, Some(mid as u64));
+    assert_eq!(
+        offset(&app, &uri, cookie.as_deref()).await,
+        Some(mid as u64)
+    );
 
     let (status, json) = patch(
         &app,
@@ -150,6 +170,7 @@ async fn streaming_patch_concatenates_in_order() {
         mid as u64,
         PAYLOAD[mid..].to_vec(),
         (PAYLOAD.len() - mid) as u64,
+        cookie.as_deref(),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "completion failed: {json}");
@@ -168,20 +189,20 @@ async fn streaming_patch_without_content_length_is_capped_by_total() {
     let state = state(&server);
     let app = common::mock_router(Arc::clone(&state));
 
-    let uri = create(&app, PAYLOAD.len() as u64).await;
+    let (uri, cookie) = create(&app, PAYLOAD.len() as u64).await;
 
+    let mut builder = Request::builder()
+        .method("PATCH")
+        .uri(&uri)
+        .header("Tus-Resumable", "1.0.0")
+        .header("Upload-Offset", "0")
+        .header("content-type", "application/offset+octet-stream");
+    if let Some(cookie) = cookie.as_deref() {
+        builder = builder.header("cookie", cookie);
+    }
     let resp = app
         .clone()
-        .oneshot(
-            Request::builder()
-                .method("PATCH")
-                .uri(&uri)
-                .header("Tus-Resumable", "1.0.0")
-                .header("Upload-Offset", "0")
-                .header("content-type", "application/offset+octet-stream")
-                .body(Body::from(PAYLOAD.to_vec()))
-                .unwrap(),
-        )
+        .oneshot(builder.body(Body::from(PAYLOAD.to_vec())).unwrap())
         .await
         .unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
@@ -197,12 +218,23 @@ async fn short_body_keeps_session_at_accepted_offset() {
     let app = common::mock_router(Arc::clone(&state));
 
     let total = PAYLOAD.len() as u64;
-    let uri = create(&app, total).await;
+    let (uri, cookie) = create(&app, total).await;
     let cut = 12;
 
-    let (status, _) = patch(&app, &uri, 0, PAYLOAD[..cut].to_vec(), total).await;
+    let (status, _) = patch(
+        &app,
+        &uri,
+        0,
+        PAYLOAD[..cut].to_vec(),
+        total,
+        cookie.as_deref(),
+    )
+    .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert_eq!(offset(&app, &uri).await, Some(cut as u64));
+    assert_eq!(
+        offset(&app, &uri, cookie.as_deref()).await,
+        Some(cut as u64)
+    );
 
     let (status, json) = patch(
         &app,
@@ -210,6 +242,7 @@ async fn short_body_keeps_session_at_accepted_offset() {
         cut as u64,
         PAYLOAD[cut..].to_vec(),
         (PAYLOAD.len() - cut) as u64,
+        cookie.as_deref(),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "completion failed: {json}");
@@ -224,13 +257,13 @@ async fn stale_offset_is_rejected_without_closing_the_session() {
     let state = state(&server);
     let app = common::mock_router(Arc::clone(&state));
 
-    let uri = create(&app, PAYLOAD.len() as u64).await;
-    let (status, _) = patch(&app, &uri, 0, PAYLOAD[..5].to_vec(), 5).await;
+    let (uri, cookie) = create(&app, PAYLOAD.len() as u64).await;
+    let (status, _) = patch(&app, &uri, 0, PAYLOAD[..5].to_vec(), 5, cookie.as_deref()).await;
     assert_eq!(status, StatusCode::NO_CONTENT);
 
-    let (status, _) = patch(&app, &uri, 0, PAYLOAD[..5].to_vec(), 5).await;
+    let (status, _) = patch(&app, &uri, 0, PAYLOAD[..5].to_vec(), 5, cookie.as_deref()).await;
     assert_eq!(status, StatusCode::CONFLICT);
-    assert_eq!(offset(&app, &uri).await, Some(5));
+    assert_eq!(offset(&app, &uri, cookie.as_deref()).await, Some(5));
 
     let (status, _) = patch(
         &app,
@@ -238,6 +271,7 @@ async fn stale_offset_is_rejected_without_closing_the_session() {
         5,
         PAYLOAD[5..].to_vec(),
         (PAYLOAD.len() - 5) as u64,
+        cookie.as_deref(),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
@@ -253,10 +287,47 @@ async fn empty_finalize_patch_completes_after_bytes_were_accepted() {
     let app = common::mock_router(Arc::clone(&state));
 
     let total = PAYLOAD.len() as u64;
-    let uri = create(&app, total).await;
-    let (status, _) = patch(&app, &uri, 0, PAYLOAD.to_vec(), total).await;
+    let (uri, cookie) = create(&app, total).await;
+    let (status, _) = patch(&app, &uri, 0, PAYLOAD.to_vec(), total, cookie.as_deref()).await;
     assert_eq!(status, StatusCode::OK);
 
-    let (status, _) = patch(&app, &uri, total, Vec::new(), 0).await;
+    let (status, _) = patch(&app, &uri, total, Vec::new(), 0, cookie.as_deref()).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn another_session_cannot_patch_someone_elses_upload() {
+    let server = MockServer::start().await;
+    let captured = captured_pushes();
+    mock_push_endpoint(&server, Arc::clone(&captured)).await;
+    let state = state(&server);
+    let app = common::mock_router(Arc::clone(&state));
+
+    let (uri, cookie) = create(&app, PAYLOAD.len() as u64).await;
+    // A second anonymous client gets a different session identity.
+    let (_other_uri, other_cookie) = create(&app, PAYLOAD.len() as u64).await;
+
+    let (status, _) = patch(
+        &app,
+        &uri,
+        0,
+        PAYLOAD.to_vec(),
+        PAYLOAD.len() as u64,
+        other_cookie.as_deref(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert!(captured.lock().unwrap().is_empty());
+
+    // The real owner's session still works.
+    let (status, _) = patch(
+        &app,
+        &uri,
+        0,
+        PAYLOAD.to_vec(),
+        PAYLOAD.len() as u64,
+        cookie.as_deref(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
 }

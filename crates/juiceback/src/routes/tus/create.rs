@@ -224,6 +224,13 @@ pub async fn create_upload_handler(
                 "parallel upload session metadata mismatch".into(),
             ));
         }
+        // `session_id` is caller-supplied; never let a different user attach
+        // parts to (and ultimately own) someone else's parallel upload.
+        if session.user_id.as_str() != user_id.as_str() {
+            return Err(AppError::Forbidden(
+                "parallel upload session belongs to another user".into(),
+            ));
+        }
         file_capability = session.capability.clone();
         // A part whose TUS resource expired or was deleted can restart in place.
         let stale_part = session.part_ids.get(&pi).is_some_and(|existing_id| {
