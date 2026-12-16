@@ -71,7 +71,7 @@ fn valid_unlock_cookie(headers: &HeaderMap, file_id: &str, jwt_secret: &str) -> 
     }
 }
 
-/// HttpOnly, same-site; `secure` mirrors the deployment setting.
+/// `HttpOnly`, same-site; `secure` mirrors the deployment setting.
 fn set_unlock_cookie(
     headers: &mut HeaderMap,
     file_id: &str,
@@ -204,7 +204,7 @@ async fn credentials_ok(
     if hash.is_empty() {
         return Ok(false);
     }
-    Ok(verify_password_blocking(password, hash).await?)
+    verify_password_blocking(password, hash).await
 }
 
 /// Rate-limited per IP; browsers redirect, API clients get `{"ok":true}`.
@@ -443,7 +443,7 @@ pub async fn content_handler(
     Ok(response)
 }
 
-/// The encryption header doubles as the ETag.
+/// The encryption header doubles as the `ETag`.
 pub(crate) async fn serve_protected_bytes(
     state: &Arc<AppState>,
     record: &db::FileRecord,
@@ -470,7 +470,7 @@ pub(crate) async fn serve_protected_bytes(
     let (cipher_start, cipher_len) = crypto_file::cipher_range_for_plain(start, end, plain_len)
         .map_err(|_| AppError::RangeNotSatisfiable("bad range".into()))?;
     let (cipher_stream, ranged) = crate::storage_client::download_ciphertext(
-        &state,
+        state,
         &record.id,
         record.storage_host.as_deref(),
         Some(&record.delete_token),

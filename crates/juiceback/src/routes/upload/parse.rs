@@ -117,21 +117,23 @@ pub async fn parse_multipart(
                 selected_host = existing.storage_host.clone();
             }
 
-            mime_type = field
-                .content_type()
-                .map(ToString::to_string)
-                .unwrap_or_else(|| {
+            mime_type = field.content_type().map_or_else(
+                || {
                     mime_guess::from_path(&sanitized_filename)
                         .first_or_octet_stream()
                         .to_string()
-                });
+                },
+                ToString::to_string,
+            );
 
             if file_id.is_empty() {
                 file_id = nanoid::nanoid!(8);
             }
 
-            let protected =
-                password.is_some() || reservation.as_ref().is_some_and(|r| r.is_protected());
+            let protected = password.is_some()
+                || reservation
+                    .as_ref()
+                    .is_some_and(crate::db::types::FileRecord::is_protected);
 
             let live_total = reservation
                 .as_ref()

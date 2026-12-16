@@ -120,11 +120,11 @@ pub(crate) async fn gate_decision(
     }
     match backend_file_status(state, id).await {
         BackendStatus::Known(body)
-            if body.get("protected").and_then(|v| v.as_bool()) == Some(true) =>
+            if body.get("protected").and_then(serde_json::Value::as_bool) == Some(true) =>
         {
             let encrypted = body
                 .get("is_encrypted")
-                .and_then(|v| v.as_bool())
+                .and_then(serde_json::Value::as_bool)
                 .unwrap_or(false);
             if raw_ciphertext && encrypted && matches!(mode, ShellMode::View | ShellMode::Download)
             {
@@ -133,20 +133,19 @@ pub(crate) async fn gate_decision(
             let filename = body
                 .get("filename")
                 .and_then(|v| v.as_str())
-                .map(hashed_filename)
-                .unwrap_or_else(|| id.to_string());
+                .map_or_else(|| id.to_string(), hashed_filename);
             let gateway_origin = body
                 .get("gateway_origin")
                 .and_then(|v| v.as_str())
                 .unwrap_or_default();
             let key_version = body
                 .get("key_version")
-                .and_then(|v| v.as_i64())
+                .and_then(serde_json::Value::as_i64)
                 .unwrap_or(0)
                 .to_string();
             let size_label = body
                 .get("size_bytes")
-                .and_then(|v| v.as_u64())
+                .and_then(serde_json::Value::as_u64)
                 .map(super::preview::human_size)
                 .unwrap_or_default();
             let ciphertext_url = format!("/f/{id}");

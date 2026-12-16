@@ -210,9 +210,8 @@ async fn delete_file_inner(
             db::client_owns_file(db, &uid, &owned_id)
         })
         .await?;
-    let token_valid = compatibility_token
-        .map(|token| constant_time_eq(&record.delete_token, token))
-        .unwrap_or(false);
+    let token_valid =
+        compatibility_token.is_some_and(|token| constant_time_eq(&record.delete_token, token));
     if !owned && !token_valid {
         return Err(AppError::Forbidden(
             "file is not owned by this session".into(),
@@ -307,9 +306,7 @@ pub async fn renew_file_id_handler(
             db::client_owns_file(db, &owner, &owner_file)
         })
         .await?;
-    let token_valid = token
-        .map(|token| constant_time_eq(&record.delete_token, token))
-        .unwrap_or(false);
+    let token_valid = token.is_some_and(|token| constant_time_eq(&record.delete_token, token));
     if !owned && !token_valid {
         return Err(AppError::Forbidden(
             "file is not owned by this session".into(),

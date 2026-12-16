@@ -374,7 +374,7 @@ async fn local_freeze_blocks_mutations() {
             .await,
         Err(StorageError::Frozen)
     ));
-    assert_eq!(backend.unfreeze("fr1", None).await.unwrap(), true);
+    assert!(backend.unfreeze("fr1", None).await.unwrap());
     assert!(!backend.is_frozen("fr1").await.unwrap());
     assert_eq!(backend.get("fr1").await.unwrap().data.as_ref(), b"secret");
 }

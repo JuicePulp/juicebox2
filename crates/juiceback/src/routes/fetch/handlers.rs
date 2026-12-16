@@ -79,13 +79,13 @@ pub async fn fetch_start_handler(
     let raw_ip = crate::utils::client_ip(&headers, addr.ip(), &state).to_string();
     let encrypted_ip = crate::utils::encrypt_ip(&raw_ip, &state.config.ip_encryption_key);
 
-    if let Some(ref password) = body.password {
-        if !password.is_empty() {
-            state
-                .config
-                .check_upload_password(password)
-                .map_err(|e| AppError::BadRequest(e.to_string()))?;
-        }
+    if let Some(ref password) = body.password
+        && !password.is_empty()
+    {
+        state
+            .config
+            .check_upload_password(password)
+            .map_err(|e| AppError::BadRequest(e.to_string()))?;
     }
 
     let job_id = nanoid::nanoid!(12);

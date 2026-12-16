@@ -129,8 +129,7 @@ pub(crate) async fn fetch_media(
     state: &Arc<AppState>,
     source_url: &str,
 ) -> Result<Vec<CobaltPickerItem>, String> {
-    let id = status_id(source_url)
-        .ok_or_else(|| "not an X/Twitter status URL".to_owned())?;
+    let id = status_id(source_url).ok_or_else(|| "not an X/Twitter status URL".to_owned())?;
     let mut last_error = "no X/Twitter metadata API answered".to_owned();
 
     for template in METADATA_APIS {

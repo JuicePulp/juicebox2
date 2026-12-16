@@ -586,16 +586,10 @@ fn default_allowed_ttls() -> Vec<f64> {
     juiceutils::config::defaults::ALLOWED_TTL_HOURS.to_vec()
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize, Default)]
 pub struct BanFile {
     #[serde(default)]
     pub list_file: Option<PathBuf>,
-}
-
-impl Default for BanFile {
-    fn default() -> Self {
-        Self { list_file: None }
-    }
 }
 
 /// Searches `JUICEHOST_CONFIG`, the working directory, then `/etc/juicebox`;
@@ -752,7 +746,7 @@ mod tests {
         }
         let result = Config::from_env();
         assert!(result.is_ok(), "from_env failed: {:?}", result.err());
-        assert!(result.unwrap().api_key.is_empty());
+        assert_eq!(result.unwrap().api_key, "");
         // SAFETY: ENV_LOCK is held; the variable is only read by this test.
         unsafe {
             std::env::remove_var("TICKET_JWT_SECRET");
@@ -784,7 +778,7 @@ mod tests {
         }
         let result = Config::from_env();
         assert!(result.is_ok());
-        assert!(result.unwrap().api_key.is_empty());
+        assert_eq!(result.unwrap().api_key, "");
         // SAFETY: ENV_LOCK is held; the variable is only read by this test.
         unsafe {
             std::env::remove_var("TICKET_JWT_SECRET");

@@ -165,11 +165,11 @@ pub async fn upload_progress(
     }
 
     if let Some(progress) = state.live_uploads.progress(&id) {
-        let percent = if progress.total_size == 0 {
-            0
-        } else {
-            progress.uploaded.saturating_mul(100) / progress.total_size
-        };
+        let percent = progress
+            .uploaded
+            .saturating_mul(100)
+            .checked_div(progress.total_size)
+            .unwrap_or(0);
         return Json(serde_json::json!({
             "ready": false,
             "uploading": true,
@@ -193,7 +193,7 @@ pub async fn upload_progress(
         {
             let total = body
                 .get("size_bytes")
-                .and_then(|s| s.as_i64())
+                .and_then(serde_json::Value::as_i64)
                 .unwrap_or(0)
                 .max(0) as u64;
             return Json(serde_json::json!({

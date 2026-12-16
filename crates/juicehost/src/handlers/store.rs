@@ -245,8 +245,10 @@ pub async fn store_file_streaming(
         .get(juiceproto::headers::MIME_TYPE)
         .and_then(|v| v.to_str().ok())
         .filter(|v| !v.is_empty())
-        .map(str::to_owned)
-        .unwrap_or_else(|| storage::guess_mime(storage::extract_extension(&storage_filename)));
+        .map_or_else(
+            || storage::guess_mime(storage::extract_extension(&storage_filename)),
+            str::to_owned,
+        );
     let live_total = headers
         .get(juiceproto::headers::LIVE_TOTAL)
         .and_then(|v| v.to_str().ok())
@@ -414,7 +416,6 @@ pub async fn store_file_ticket(
 /// Enforces the size cap as chunks flow; with `exact_size`, overflow and short
 /// bodies both fail as `SizeMismatch` so a ticket upload cannot be silently
 /// truncated.
-#[must_use]
 pub(crate) fn sized_stream(
     body: Body,
     max_size: u64,

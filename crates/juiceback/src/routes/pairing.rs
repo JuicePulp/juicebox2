@@ -234,11 +234,7 @@ pub async fn unpair_device_handler(
                 let Ok(inner) = d.try_lock() else {
                     return true;
                 };
-                if inner.device_id == device_id {
-                    false
-                } else {
-                    true
-                }
+                inner.device_id != device_id
             });
             if devices.is_empty() {
                 drop(devices);
@@ -327,9 +323,9 @@ fn generate_pairing_code() -> String {
 pub fn is_valid_pairing_code(code: &str) -> bool {
     let bytes = code.as_bytes();
     bytes.len() == 9
-        && bytes[..4].iter().all(|b| b.is_ascii_alphanumeric())
+        && bytes[..4].iter().all(u8::is_ascii_alphanumeric)
         && bytes[4] == b'-'
-        && bytes[5..].iter().all(|b| b.is_ascii_alphanumeric())
+        && bytes[5..].iter().all(u8::is_ascii_alphanumeric)
 }
 
 fn create_device_jwt(device_id: &str, user_id: &str, secret: &str) -> Result<String, String> {

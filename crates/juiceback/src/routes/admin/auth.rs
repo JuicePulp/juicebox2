@@ -136,10 +136,10 @@ pub async fn login_handler(
     // Always run an Argon2 verification, even for an unknown username, so
     // timing does not reveal which accounts exist. Record failures for unknown
     // users too, so lockout behaves identically for both cases.
-    let hash = user
-        .as_ref()
-        .map(|user| user.password_hash.clone())
-        .unwrap_or_else(|| dummy_hash().to_owned());
+    let hash = user.as_ref().map_or_else(
+        || dummy_hash().to_owned(),
+        |user| user.password_hash.clone(),
+    );
     let password = form.password.clone();
     let valid = tokio::task::spawn_blocking(move || auth::verify_password(&password, &hash))
         .await

@@ -51,7 +51,6 @@ pub use reports::{
 };
 pub use stats::{AdminStatsOverview, stats_overview_handler};
 
-#[must_use]
 pub fn admin_routes(trusted_proxy_cidrs: &[juiceutils::proxy::IpCidr]) -> Router<Arc<AppState>> {
     let conf = {
         let mut builder = GovernorConfigBuilder::default();

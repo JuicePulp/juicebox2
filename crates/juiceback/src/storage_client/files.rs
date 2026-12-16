@@ -14,9 +14,7 @@ async fn resolve_capability(
     if let Some(capability) = capability.map(str::trim).filter(|c| !c.is_empty()) {
         return Some(capability.to_string());
     }
-    if custom_host.is_none() {
-        return None;
-    }
+    custom_host?;
     let id_owned = id.to_string();
     state
         .db_call("get_file", move |db| db::get_file(db, &id_owned))

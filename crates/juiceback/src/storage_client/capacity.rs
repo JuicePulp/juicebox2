@@ -66,7 +66,9 @@ pub(crate) async fn host_fits(
         && config_response.status().is_success()
         && let Ok(config) = config_response.json::<HostConfigResponse>().await
     {
-        let hard_cap = config.max_file_size_hard_bytes.or(config.max_file_size_bytes);
+        let hard_cap = config
+            .max_file_size_hard_bytes
+            .or(config.max_file_size_bytes);
         if hard_cap.is_some_and(|cap| size_bytes > cap) {
             return false;
         }
@@ -140,8 +142,7 @@ pub(crate) async fn resolve_capacity_host(
             && response.status().is_success()
             && let Ok(data) = response.json::<serde_json::Value>().await
             && let Some(target) = data.get("url").and_then(serde_json::Value::as_str)
-            && let Ok(checked) =
-                check_storage_host(target, state.config.allow_private_fetch).await
+            && let Ok(checked) = check_storage_host(target, state.config.allow_private_fetch).await
             && host_fits(state, &checked, size_bytes, ttl_hours).await
         {
             return Ok(Some(checked));

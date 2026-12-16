@@ -9,7 +9,6 @@ type HmacSha256 = Hmac<Sha256>;
 
 /// Normalizes textual IPv6 first so one address always hashes the same.
 #[must_use]
-
 pub fn hash_ip_for_ban(ip: &str, pepper: &str) -> String {
     let ip = ip
         .parse::<IpAddr>()

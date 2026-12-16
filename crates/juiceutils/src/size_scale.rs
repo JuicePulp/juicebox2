@@ -38,7 +38,7 @@ pub fn cap_bytes(
         hard_max_bytes as f64
     } else {
         let u = ((ttl_hours - min_ttl_hours) / span).clamp(0.0, 1.0);
-        min_bytes as f64 + (hard_max_bytes - min_bytes) as f64 * (1.0 - u).powi(5)
+        ((hard_max_bytes - min_bytes) as f64).mul_add((1.0 - u).powi(5), min_bytes as f64)
     };
     let rounded = (raw.floor() as u64 / CAP_STEP_BYTES) * CAP_STEP_BYTES;
     rounded.clamp(min_bytes, hard_max_bytes)

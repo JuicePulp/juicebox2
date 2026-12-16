@@ -180,7 +180,7 @@ mod tests {
     #[test]
     fn all_locales_cover_english_keys() {
         let en_keys: Vec<String> = BUNDLES.maps["en"].keys().cloned().collect();
-        assert!(!en_keys.is_empty());
+        assert_ne!(en_keys, [] as [std::string::String; 0]);
         for locale in LOCALES.iter().skip(1) {
             let map = &BUNDLES.maps[locale.code];
             let missing: Vec<&String> = en_keys

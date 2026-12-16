@@ -12,8 +12,7 @@ async fn main() {
     juiceutils::bootstrap::init_tracing("info", false, false);
 
     let path = std::env::var("JUICEROUTER_CONFIG")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("juicerouter.toml"));
+        .map_or_else(|_| PathBuf::from("juicerouter.toml"), PathBuf::from);
     tracing::info!("juicerouter v{} starting", env!("CARGO_PKG_VERSION"));
     tracing::debug!("config: {}", path.display());
     let config = config::Config::load(&path)

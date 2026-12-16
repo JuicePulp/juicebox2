@@ -996,8 +996,8 @@ fn video_meta_roundtrips_and_defaults_empty() {
     );
     insert_file(&conn, &plain).unwrap();
     let got = get_file(&conn, "plainmeta").unwrap().unwrap();
-    assert!(got.title.is_empty());
-    assert!(got.author.is_empty());
+    assert_eq!(got.title, "");
+    assert_eq!(got.author, "");
 }
 
 #[test]
@@ -1063,7 +1063,7 @@ fn hot_tier_migration_and_promo_flow() {
     insert_file(&conn, &rec).unwrap();
     let got = get_file(&conn, "hot1").unwrap().unwrap();
     assert_eq!(got.tier, "standard");
-    assert!(got.r2_key.is_empty());
+    assert_eq!(got.r2_key, "");
     assert!(!got.tier_pinned);
 
     let (count, bytes) = hot_usage(&conn).unwrap();

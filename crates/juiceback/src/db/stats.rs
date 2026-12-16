@@ -10,7 +10,7 @@ pub enum HitKind {
 
 impl HitKind {
     #[must_use]
-    pub fn from_str(kind: &str) -> Option<Self> {
+    pub fn from_name(kind: &str) -> Option<Self> {
         match kind {
             "view" => Some(Self::View),
             "download" => Some(Self::Download),

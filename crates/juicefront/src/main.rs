@@ -20,7 +20,7 @@ use tower_http::{
         CompressionLayer, CompressionLevel,
         predicate::{DefaultPredicate, NotForContentType, Predicate},
     },
-    services::{ServeDir, ServeFile},
+    services::ServeDir,
     trace::TraceLayer,
 };
 
@@ -247,7 +247,8 @@ fn main() {
             .route("/admin/announcement", get(handlers::admin_announcement))
             .route("/static/bundle.css", get(handlers::css_bundle))
             .route("/robots.txt", get(handlers::robots_txt))
-            .route("/agents.txt", get(handlers::agents_txt));
+            .route("/agents.txt", get(handlers::agents_txt))
+            .route("/llms.txt", get(handlers::llms_txt));
 
         if let Some(base) = static_base() {
             let static_cache = || {
@@ -268,10 +269,6 @@ fn main() {
                 .nest_service(
                     "/static/js",
                     static_cache().service(ServeDir::new(base.join("js"))),
-                )
-                .route_service(
-                    "/static/speculation.json",
-                    ServeFile::new(base.join("speculation.json")),
                 );
             if rustdoc_exists {
                 pages = pages.nest_service("/rustdoc", ServeDir::new(base.join("public/rustdoc")));

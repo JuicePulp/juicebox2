@@ -39,13 +39,13 @@ pub async fn get_upload_handler(
         (upload.offset, upload.total_length)
     };
 
-    Ok(Response::builder()
+    Response::builder()
         .status(StatusCode::OK)
         .header("Upload-Offset", offset.to_string())
         .header("Upload-Length", total_length.to_string())
         .header("Tus-Resumable", "1.0.0")
         .body(axum::body::Body::empty())
-        .map_err(|_| AppError::Internal("response build failed".into()))?)
+        .map_err(|_| AppError::Internal("response build failed".into()))
 }
 
 #[utoipa::path(
@@ -154,9 +154,9 @@ pub async fn delete_upload_handler(
     let len = existing.total_length;
     drop(existing);
     release_parallel_slot(&state, &id, sid.as_deref(), pi, len);
-    Ok(Response::builder()
+    Response::builder()
         .status(StatusCode::NO_CONTENT)
         .header("Tus-Resumable", "1.0.0")
         .body(axum::body::Body::empty())
-        .map_err(|_| AppError::Internal("response build failed".into()))?)
+        .map_err(|_| AppError::Internal("response build failed".into()))
 }

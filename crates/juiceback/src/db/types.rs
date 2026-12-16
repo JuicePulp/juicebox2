@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 #[derive(Debug, Clone)]
+#[allow(clippy::large_enum_variant)] // Short-lived DB result; boxing buys nothing here.
 pub enum FinishReservationResult {
     Completed(FileRecord),
     NotFound,

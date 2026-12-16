@@ -673,7 +673,7 @@ async fn backend_uploading_meta(state: &AppState, id: &str) -> Option<(String, u
         .to_string();
     let total = body
         .get("size_bytes")
-        .and_then(|s| s.as_i64())
+        .and_then(serde_json::Value::as_i64)
         .unwrap_or(0)
         .max(0) as u64;
     Some((filename, total))
@@ -713,10 +713,7 @@ fn zip_listing_html(
         let size = if entry.is_dir {
             String::from("-")
         } else {
-            entry
-                .size
-                .map(human_size)
-                .unwrap_or_else(|| String::from("?"))
+            entry.size.map_or_else(|| String::from("?"), human_size)
         };
         let modified = entry.modified.as_deref().unwrap_or("-");
         let cls = if entry.is_dir { "zip-dir" } else { "zip-file" };
@@ -794,7 +791,7 @@ fn is_midi_extension(extension: &str) -> bool {
     matches!(extension, "mid" | "midi" | "rmi" | "kar")
 }
 
-/// Which previews move to JuicePlayer instead of the native stage elements.
+/// Which previews move to `JuicePlayer` instead of the native stage elements.
 fn player_kind(page: &PreviewPage) -> Option<PlayerKind> {
     let extension = page.extension.to_ascii_lowercase();
     if extension == "swf" {
@@ -817,7 +814,7 @@ fn needs_file_load(page: &PreviewPage) -> bool {
     is_midi_extension(&extension) || is_tracker_extension(&extension)
 }
 
-/// The native element to swap in when JuicePlayer cannot start. MIDI, tracker
+/// The native element to swap in when `JuicePlayer` cannot start. MIDI, tracker
 /// modules and Flash have no native browser player, so they keep their player
 /// error panel instead of silently turning into a broken media element.
 fn native_fallback_kind(page: &PreviewPage) -> &'static str {
@@ -896,7 +893,7 @@ fn player_script_html(page: &PreviewPage) -> String {
     // before the module starts fetching so a network, parse or custom-element
     // failure always ends in the browser's own player rather than a blank box.
     let mut html = String::from(
-        r#"<script>
+        r"<script>
 (function () {
   var player = document.querySelector('juice-player#media');
   if (!player) return;
@@ -963,7 +960,7 @@ fn player_script_html(page: &PreviewPage) -> String {
     if (!defined || !player.shadowRoot) mountNative();
   }, 12000);
 })();
-</script>"#,
+</script>",
     );
     html.push_str(
         "<script type=\"module\" src=\"/api/player/index.js?v=20261115a\" onerror=\"window.__juiceHostFallback&&window.__juiceHostFallback()\"></script><script nomodule>window.__juiceHostFallback&&window.__juiceHostFallback()</script>",
@@ -1073,11 +1070,11 @@ fn render_preview(
     let (upload_hidden, upload_label, upload_width) = page.uploading.map_or_else(
         || ("hidden".to_string(), String::new(), "0".to_string()),
         |upload| {
-            let percent = if upload.total == 0 {
-                0
-            } else {
-                upload.uploaded.saturating_mul(100) / upload.total
-            };
+            let percent = upload
+                .uploaded
+                .saturating_mul(100)
+                .checked_div(upload.total)
+                .unwrap_or(0);
             let label = if upload.complete {
                 "Finalizing upload".to_string()
             } else {
@@ -1454,7 +1451,7 @@ async fn remote_text_preview(
         .filename
         .as_deref()
         .map(storage::extract_extension)
-        .map(|value| value.to_ascii_lowercase())
+        .map(str::to_ascii_lowercase)
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| ext.to_ascii_lowercase());
     let mime = location
@@ -1462,8 +1459,7 @@ async fn remote_text_preview(
         .as_deref()
         .map(str::trim)
         .filter(|value| !value.is_empty())
-        .map(ToOwned::to_owned)
-        .unwrap_or_else(|| storage::guess_mime(&extension));
+        .map_or_else(|| storage::guess_mime(&extension), ToOwned::to_owned);
     if preview_kind(&mime) != PreviewKind::Text {
         return Ok(None);
     }
@@ -1570,18 +1566,17 @@ async fn preview_file_inner(
                 return Ok(not_found_html().into_response());
             }
 
-            let (mut filename, mut mime, total, uploaded, complete) = match live {
-                Some(progress) => (
+            let (mut filename, mut mime, total, uploaded, complete) = if let Some(progress) = live {
+                (
                     progress.filename,
                     progress.mime,
                     progress.total_size,
                     progress.uploaded,
                     progress.complete,
-                ),
-                None => {
-                    let (name, size) = backend.unwrap_or_default();
-                    (name, String::new(), size, 0, false)
-                }
+                )
+            } else {
+                let (name, size) = backend.unwrap_or_default();
+                (name, String::new(), size, 0, false)
             };
             if filename.trim().is_empty() {
                 filename = "upload".to_string();
@@ -2108,8 +2103,10 @@ mod tests {
     #[tokio::test]
     async fn preview_client_accepts_a_public_target() {
         // A public IP literal needs no DNS, keeping this test hermetic.
-        assert!(validated_preview_client("https://1.1.1.1/f/abc123.txt")
-            .await
-            .is_some());
+        assert!(
+            validated_preview_client("https://1.1.1.1/f/abc123.txt")
+                .await
+                .is_some()
+        );
     }
 }

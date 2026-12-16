@@ -146,9 +146,7 @@ pub async fn direct_parallel_reserve_handler(
         None => None,
     };
     let region_juicehost = region_host(&state, &headers, addr);
-    let candidate_host = selected_host
-        .or(region_juicehost)
-        .or(default_storage_host);
+    let candidate_host = selected_host.or(region_juicehost).or(default_storage_host);
     let storage_host = crate::storage_client::resolve_capacity_host(
         &state,
         candidate_host.as_deref(),

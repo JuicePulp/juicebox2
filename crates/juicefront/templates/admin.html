@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="Juicebox admin panel for managing uploads, reports, and bans.">
 <title>{{ title }}</title>
-<link rel="stylesheet" href="/static/styles/admin.css">
+<link rel="stylesheet" href="/static/styles/admin.css?v={{ asset_version }}">
 {% block head_extra %}{% endblock %}
 </head>
 <body>
@@ -13,6 +13,6 @@
 <main id="main-content">
 {% block content %}{% endblock %}
 </main>
-{% for s in scripts %}<script type="module" src="{{ s }}"></script>
+{% for s in scripts %}<script type="module" src="{{ s }}?v={{ asset_version }}"></script>
 {% endfor %}</body>
 </html>

@@ -144,7 +144,7 @@ fn main() {
                         ),
                         Ok(_) => {}
                         Err(error) => {
-                            tracing::warn!("stale S3 reservation sweep failed: {error}")
+                            tracing::warn!("stale S3 reservation sweep failed: {error}");
                         }
                     }
                 }

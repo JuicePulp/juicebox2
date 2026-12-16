@@ -73,8 +73,9 @@ pub(crate) async fn bundle_picker(
     }
 
     let bundle_cap = max_size.min(MAX_CLASSIC_ZIP_BYTES);
-    let deadline = Instant::now() + Duration::from_secs(crate::constants::FETCH_JOB_TIMEOUT_SECS)
-        - Duration::from_secs(RESERVED_FINALIZE_SECS);
+    let deadline = (Instant::now() + Duration::from_secs(crate::constants::FETCH_JOB_TIMEOUT_SECS))
+        .checked_sub(Duration::from_secs(RESERVED_FINALIZE_SECS))
+        .unwrap();
 
     let temp = tempfile::NamedTempFile::new()
         .map_err(|e| format!("could not create bundle temp file: {e}"))?;
@@ -84,10 +85,10 @@ pub(crate) async fn bundle_picker(
 
     let mut central: Vec<CentralEntry> = Vec::with_capacity(items.len());
     let mut bundle_bytes: u64 = 0;
-    let mut last_progress = Instant::now() - Duration::from_secs(1);
+    let mut last_progress = Instant::now().checked_sub(Duration::from_secs(1)).unwrap();
     let item_count = items.len() as i64;
 
-    let result = async {
+    async {
         for (position, item) in items.iter().enumerate() {
             let remaining = deadline.saturating_duration_since(Instant::now());
             if remaining.is_zero() {
@@ -176,9 +177,7 @@ pub(crate) async fn bundle_picker(
         )
         .await
     }
-    .await;
-
-    result
+    .await
 }
 
 async fn download_item(
@@ -431,14 +430,13 @@ fn detect_kind(content_type: Option<&str>, prefix: &[u8], item_type: &str) -> It
             .unwrap_or("")
             .trim()
             .to_ascii_lowercase();
-        if mime.starts_with("image/") || mime.starts_with("video/") || mime.starts_with("audio/") {
-            if let Some(exts) = mime_guess::get_mime_extensions_str(&mime)
-                && let Some(ext) = exts.first()
-            {
-                return ItemKind {
-                    extension: (*ext).to_string(),
-                };
-            }
+        if (mime.starts_with("image/") || mime.starts_with("video/") || mime.starts_with("audio/"))
+            && let Some(exts) = mime_guess::get_mime_extensions_str(&mime)
+            && let Some(ext) = exts.first()
+        {
+            return ItemKind {
+                extension: (*ext).to_string(),
+            };
         }
     }
 
@@ -486,7 +484,7 @@ fn bundle_filename(source_url: &str) -> String {
     };
     let id = parsed
         .as_ref()
-        .and_then(|url| url.path_segments()?.filter(|s| !s.is_empty()).next_back())
+        .and_then(|url| url.path_segments()?.rfind(|s| !s.is_empty()))
         .unwrap_or("bundle");
     let safe: String = id
         .chars()

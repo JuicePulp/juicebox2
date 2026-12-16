@@ -1,6 +1,6 @@
 @font-face {
   font-family: "Title";
-  src: url("/static/assets/title.woff2?v=1") format("woff2");
+  src: url("/static/assets/title.woff2?v=__ASSET_VERSION__") format("woff2");
   font-weight: normal;
   font-style: normal;
   font-display: swap;

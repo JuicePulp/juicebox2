@@ -6,7 +6,7 @@ use tokio::sync::{Mutex, mpsc};
 
 use crate::upload_mode::UploadMode;
 
-/// `patch_lock` serializes offset updates for concurrent PATCHes.
+/// `patch_lock` serializes offset updates for concurrent `PATCHes`.
 #[derive(Debug)]
 pub struct TusUpload {
     pub id: String,

@@ -2,7 +2,7 @@
 <main id="main-content">
 <div id="{{ card_id }}" class="upload-card report-card" style="view-transition-name: main-card;" data-report-card="" data-component="{{ card_id }}" aria-labelledby="{{ card_id }}-header">
 <header id="{{ card_id }}-header" class="upload-header upload-header--centered">
-<h1 class="upload-header__title"><img src="/static/assets/logo_big.webp?v=2" alt="Juicebox" class="upload-header__logo" width="64" height="64" loading="eager" fetchpriority="high">{{ title }}</h1>
+<h1 class="upload-header__title"><img src="/static/assets/logo_big.webp?v={{ shell.asset_version }}" alt="Juicebox" class="upload-header__logo" width="64" height="64" loading="eager" fetchpriority="high">{{ title }}</h1>
 <p class="upload-header__subtitle">{{ subtitle }}</p>
 </header>
 <section class="rpfcontainer" data-report-form="">

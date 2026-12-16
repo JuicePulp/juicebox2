@@ -117,8 +117,7 @@ pub async fn report_submit_handler(
     let reason_len = form.reason.trim().len();
     let report_ip = hashed_ip
         .as_ref()
-        .map(|h| crate::utils::truncate_hash(h))
-        .unwrap_or("unknown");
+        .map_or("unknown", |h| crate::utils::truncate_hash(h));
     tracing::info!("report #{report_id}: url_len={url_len} reason_len={reason_len} ip={report_ip}");
 
     notify::dispatch_report_notifications(
@@ -205,8 +204,7 @@ pub async fn feedback_submit_handler(
     let email_len = email_val.as_ref().map_or(0, String::len);
     let feedback_ip = hashed_ip
         .as_ref()
-        .map(|h| crate::utils::truncate_hash(h))
-        .unwrap_or("unknown");
+        .map_or("unknown", |h| crate::utils::truncate_hash(h));
     tracing::info!(
         "feedback #{feedback_id}: len={message_len} email_len={email_len} ip={feedback_ip}"
     );

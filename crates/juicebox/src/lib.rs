@@ -518,9 +518,7 @@ pub fn check_service_config(name: &str) -> Result<(), StartupError> {
 }
 
 // Check secrets up front so the user sees one error, not three.
-fn check_services_config<'a>(
-    names: impl IntoIterator<Item = &'a str>,
-) -> Result<(), StartupError> {
+fn check_services_config<'a>(names: impl IntoIterator<Item = &'a str>) -> Result<(), StartupError> {
     let mut first_error = None;
     for name in names {
         if let Err(e) = check_service_config(name) {
@@ -608,10 +606,7 @@ impl Supervisor {
 
     /// Run the supervision loop until a shutdown is signalled or a fatal
     /// error occurs.
-    pub async fn run(
-        self,
-        mut shutdown_rx: watch::Receiver<bool>,
-    ) -> Result<(), SupervisorError> {
+    pub async fn run(self, mut shutdown_rx: watch::Receiver<bool>) -> Result<(), SupervisorError> {
         if let Err(e) = check_services_config(self.services.iter().map(String::as_str)) {
             return Err(SupervisorError::Config(e));
         }
@@ -1006,11 +1001,20 @@ mod tests {
     fn peer_relay_is_an_opt_in_service() {
         let services = services_with_peer();
         assert_eq!(services.len(), SERVICES.len() + 1);
-        assert_eq!(services.last().map(String::as_str), Some(PEER_RELAY_SERVICE));
-        assert!(Supervisor::with_services(services.clone())
-            .services()
-            .contains(&PEER_RELAY_SERVICE.to_string()));
-        assert!(!Supervisor::new().services().contains(&PEER_RELAY_SERVICE.to_string()));
+        assert_eq!(
+            services.last().map(String::as_str),
+            Some(PEER_RELAY_SERVICE)
+        );
+        assert!(
+            Supervisor::with_services(services)
+                .services()
+                .contains(&PEER_RELAY_SERVICE.to_string())
+        );
+        assert!(
+            !Supervisor::new()
+                .services()
+                .contains(&PEER_RELAY_SERVICE.to_string())
+        );
     }
 
     #[test]

@@ -178,14 +178,9 @@ impl AppState {
         let at = self
             .jh_config_updated_at
             .read()
-            .map(|guard| *guard)
-            .unwrap_or(None);
+            .map_or(None, |guard| *guard);
         match at {
-            None => self
-                .jh_config
-                .read()
-                .map(|slot| slot.is_some())
-                .unwrap_or(false),
+            None => self.jh_config.read().is_ok_and(|slot| slot.is_some()),
             Some(instant) => {
                 instant.elapsed()
                     >= std::time::Duration::from_secs(

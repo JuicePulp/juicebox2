@@ -1,6 +1,6 @@
 <div class="upload-card" id="upload-card" data-upload-card="" style="view-transition-name: main-card;" aria-labelledby="upload-card-header">
 <header id="upload-card-header" class="upload-header upload-header--centered">
-<h1 class="upload-header__title"><img src="/static/assets/mainlogo.avif?v=1" alt="Juicebox" class="upload-header__logo" width="64" height="64" loading="eager" fetchpriority="high">Juicebox²</h1>
+<h1 class="upload-header__title"><img src="/static/assets/mainlogo.avif?v={{ asset_version }}" alt="Juicebox" class="upload-header__logo" width="64" height="64" loading="eager" fetchpriority="high">Juicebox²</h1>
 <p class="upload-header__subtitle">{{ cx.t("upload.subtitle") }}</p>
 </header>
 <form class="upload-form" data-upload-form="" data-cobalt-services="{{ cobalt_services }}" method="POST" action="/upload" enctype="multipart/form-data">
@@ -60,7 +60,7 @@
 <div class="text-editor cobalt-editor">
 <div class="animated-grid-container" aria-hidden="true"><div class="animated-grid"></div></div>
 <div class="cobalt-branding">
-<img src="/static/assets/logo.png?v=2" alt="" width="24" height="24" loading="lazy">
+<img src="/static/assets/logo.png?v={{ asset_version }}" alt="" width="24" height="24" loading="lazy">
 <span class="cobalt-branding__name">Juicebox²</span>
 <span class="cobalt-branding__x">&times;</span>
 <img src="/static/assets/cobalt.png" alt="" width="22" height="24" loading="lazy">

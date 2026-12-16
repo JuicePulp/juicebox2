@@ -51,8 +51,7 @@ pub(crate) async fn download_and_store(
     } else {
         mime_guess::from_path(&filename)
             .first()
-            .map(|m| m.to_string())
-            .unwrap_or_else(|| fallback_mime.to_string())
+            .map_or_else(|| fallback_mime.to_string(), |m| m.to_string())
     };
 
     let file_id = nanoid::nanoid!(8);
@@ -398,7 +397,7 @@ async fn spool_response(
     resp: reqwest::Response,
     max_size: u64,
 ) -> Result<SpoolInput, String> {
-    let total_hint = resp.content_length().map(|l| l as u64);
+    let total_hint = resp.content_length();
     if let Some(len) = total_hint {
         if len == 0 {
             return Err(empty_stream_message(source_url));
@@ -429,7 +428,9 @@ async fn spool_response(
     let mut out = tokio::fs::File::from_std(file);
     let mut stream = resp.bytes_stream();
     let mut total: u64 = 0;
-    let mut last_progress = std::time::Instant::now() - std::time::Duration::from_secs(1);
+    let mut last_progress = std::time::Instant::now()
+        .checked_sub(std::time::Duration::from_secs(1))
+        .unwrap();
 
     while let Some(chunk) = stream.next().await {
         let chunk = chunk.map_err(|e| format!("media download failed mid-stream: {e}"))?;
@@ -550,14 +551,14 @@ async fn transfer_to_juicehost(
             let resp =
                 fetch_tunnel_response(&client, state, &url, state.config.allow_private_fetch)
                     .await?;
-            let len = resp.content_length().map(|l| l as u64);
+            let len = resp.content_length();
             if len == Some(0) {
                 return Err(empty_stream_message(source_url));
             }
-            if let Some(l) = len {
-                if l > max_size {
-                    return Err("file exceeds this server's maximum file size".into());
-                }
+            if let Some(l) = len
+                && l > max_size
+            {
+                return Err("file exceeds this server's maximum file size".into());
             }
             (
                 Box::pin(
@@ -568,14 +569,14 @@ async fn transfer_to_juicehost(
             )
         }
         ByteSource::BunResponse(resp) => {
-            let len = resp.content_length().map(|l| l as u64);
+            let len = resp.content_length();
             if len == Some(0) {
                 return Err(empty_stream_message(source_url));
             }
-            if let Some(l) = len {
-                if l > max_size {
-                    return Err("file exceeds this server's maximum file size".into());
-                }
+            if let Some(l) = len
+                && l > max_size
+            {
+                return Err("file exceeds this server's maximum file size".into());
             }
             (
                 Box::pin(
@@ -668,7 +669,9 @@ async fn transfer_to_juicehost(
 
     let mut total: u64 = 0;
     let mut prefix: Vec<u8> = Vec::with_capacity(SNIFF_PREFIX_BYTES);
-    let mut last_progress = std::time::Instant::now() - std::time::Duration::from_secs(1);
+    let mut last_progress = std::time::Instant::now()
+        .checked_sub(std::time::Duration::from_secs(1))
+        .unwrap();
     while let Some(chunk) = stream.next().await {
         let chunk = chunk.map_err(|e| format!("media download failed mid-stream: {e}"))?;
         if prefix.len() < SNIFF_PREFIX_BYTES {
@@ -770,7 +773,9 @@ async fn transfer_protected_to_juicehost(
         crate::routes::upload::protected::spawn_spool_task(max_size as i64);
     let mut received: u64 = 0;
     let mut prefix: Vec<u8> = Vec::with_capacity(SNIFF_PREFIX_BYTES);
-    let mut last_progress = std::time::Instant::now() - std::time::Duration::from_secs(1);
+    let mut last_progress = std::time::Instant::now()
+        .checked_sub(std::time::Duration::from_secs(1))
+        .unwrap();
     while let Some(chunk) = stream.next().await {
         let chunk = chunk.map_err(|e| format!("media download failed mid-stream: {e}"))?;
         if prefix.len() < SNIFF_PREFIX_BYTES {

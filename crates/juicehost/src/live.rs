@@ -108,8 +108,7 @@ impl LiveUpload {
     fn is_stale(&self) -> bool {
         self.touched
             .lock()
-            .map(|touched| touched.elapsed() >= STALE_AFTER)
-            .unwrap_or(false)
+            .is_ok_and(|touched| touched.elapsed() >= STALE_AFTER)
     }
 
     fn notify(&self) {
@@ -136,7 +135,10 @@ impl LiveUploads {
             Some(entry) => {
                 let upload = entry.value();
                 if upload.total_size == 0 && total_size > 0 {
-                    let state = upload.state.lock().unwrap_or_else(|e| e.into_inner());
+                    let state = upload
+                        .state
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
                     let written = match &*state {
                         LiveState::Single { written, .. } => *written,
                         LiveState::Parts(_) => 0,
@@ -211,7 +213,10 @@ impl LiveUploads {
             })
             .clone();
         {
-            let mut state = entry.state.lock().unwrap_or_else(|e| e.into_inner());
+            let mut state = entry
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if !matches!(*state, LiveState::Parts(_)) {
                 *state = LiveState::Parts(BTreeMap::new());
             }
@@ -269,7 +274,10 @@ impl LiveUploads {
         if let Some(target) = self.parts.get(id).map(|v| v.value().clone()) {
             if let Some(entry) = self.uploads.get(&target) {
                 let upload = entry.value();
-                let mut state = upload.state.lock().unwrap_or_else(|e| e.into_inner());
+                let mut state = upload
+                    .state
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 if let LiveState::Parts(ref mut map) = *state {
                     for part in map.values_mut() {
                         if part.id == id {
@@ -284,7 +292,10 @@ impl LiveUploads {
         }
         if let Some(entry) = self.uploads.get(id) {
             let upload = entry.value();
-            let mut state = upload.state.lock().unwrap_or_else(|e| e.into_inner());
+            let mut state = upload
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if let LiveState::Single { written, .. } = &mut *state {
                 *written = written.saturating_add(bytes);
                 if upload.total_size > 0 {
@@ -299,7 +310,10 @@ impl LiveUploads {
         if let Some(target) = self.parts.get(id).map(|v| v.value().clone()) {
             if let Some(entry) = self.uploads.get(&target) {
                 let upload = entry.value();
-                let mut state = upload.state.lock().unwrap_or_else(|e| e.into_inner());
+                let mut state = upload
+                    .state
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 if let LiveState::Parts(ref mut map) = *state {
                     for part in map.values_mut() {
                         if part.id == id {
@@ -315,7 +329,10 @@ impl LiveUploads {
         }
         if let Some(entry) = self.uploads.get(id) {
             let upload = entry.value();
-            let mut state = upload.state.lock().unwrap_or_else(|e| e.into_inner());
+            let mut state = upload
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if let LiveState::Single { written, ready } = &mut *state {
                 *ready = true;
                 *written = upload.total_size.max(*written);
@@ -332,7 +349,10 @@ impl LiveUploads {
             self.remove_target(id);
             return None;
         }
-        let state = upload.state.lock().unwrap_or_else(|e| e.into_inner());
+        let state = upload
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let (uploaded, available, complete) = match &*state {
             LiveState::Single { written, ready } => {
                 let uploaded = if *ready {
@@ -401,7 +421,10 @@ impl LiveUploads {
             self.remove_target(&target_id);
             return None;
         }
-        let state = upload.state.lock().unwrap_or_else(|e| e.into_inner());
+        let state = upload
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let LiveState::Parts(ref map) = *state else {
             return None;
         };
@@ -424,7 +447,10 @@ impl LiveUploads {
     pub fn source_at(&self, id: &str, offset: u64) -> Option<LiveSource> {
         let entry = self.uploads.get(id)?;
         let upload = entry.value();
-        let state = upload.state.lock().unwrap_or_else(|e| e.into_inner());
+        let state = upload
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         match &*state {
             LiveState::Single { written, ready } => {
                 let end = if *ready {
@@ -469,13 +495,12 @@ impl LiveUploads {
     }
 
     pub fn remove_target(&self, id: &str) {
-        if let Some((_, upload)) = self.uploads.remove(id) {
-            if let Ok(state) = upload.state.lock()
-                && let LiveState::Parts(ref map) = *state
-            {
-                for part in map.values() {
-                    self.parts.remove(&part.id);
-                }
+        if let Some((_, upload)) = self.uploads.remove(id)
+            && let Ok(state) = upload.state.lock()
+            && let LiveState::Parts(ref map) = *state
+        {
+            for part in map.values() {
+                self.parts.remove(&part.id);
             }
         }
     }

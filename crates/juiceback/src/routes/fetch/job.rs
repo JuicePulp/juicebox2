@@ -321,27 +321,26 @@ pub(crate) async fn fetch_via(
                 if matches!(
                     code.as_str(),
                     "error.api.fetch.empty" | "error.api.fetch.fail" | "error.api.fetch.critical"
-                ) {
-                    if let Some((media_url, filename)) = instagram_photo_fallback(source_url) {
-                        tracing::info!(
-                            "fetch job {job_id}: cobalt found no media; trying the Instagram media endpoint"
-                        );
-                        return download_and_store(
-                            state,
-                            user_id,
-                            job_id,
-                            source_url,
-                            ByteSource::Tunnel(media_url),
-                            Some(&filename),
-                            FetchMeta::default(),
-                            opts,
-                            max_size,
-                            default_ttl_hours,
-                            encrypted_ip,
-                            password,
-                        )
-                        .await;
-                    }
+                ) && let Some((media_url, filename)) = instagram_photo_fallback(source_url)
+                {
+                    tracing::info!(
+                        "fetch job {job_id}: cobalt found no media; trying the Instagram media endpoint"
+                    );
+                    return download_and_store(
+                        state,
+                        user_id,
+                        job_id,
+                        source_url,
+                        ByteSource::Tunnel(media_url),
+                        Some(&filename),
+                        FetchMeta::default(),
+                        opts,
+                        max_size,
+                        default_ttl_hours,
+                        encrypted_ip,
+                        password,
+                    )
+                    .await;
                 }
                 return Err(cobalt::friendly_error(&code));
             }
