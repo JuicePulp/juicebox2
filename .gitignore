@@ -1,6 +1,13 @@
 /*
 
 !/crates
+!/scripts
+
+# Python bytecode from the local scripts.
+/scripts/__pycache__/
+
+# Retired Astro/Solid UI: only local build artifacts remain.
+/crates/juicefront/ui/
 
 !/flake.*
 !/Cargo.*
