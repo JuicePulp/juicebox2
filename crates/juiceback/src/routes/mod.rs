@@ -191,9 +191,10 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             .config
             .cors_origins
             .iter()
-            .filter_map(|o| match o.parse::<HeaderValue>() {
-                Ok(v) => Some(v),
-                Err(_) => {
+            .filter_map(|o| {
+                if let Ok(v) = o.parse::<HeaderValue>() {
+                    Some(v)
+                } else {
                     tracing::warn!("invalid CORS origin ignored: {o}");
                     None
                 }
@@ -227,15 +228,10 @@ pub fn build_router(state: Arc<AppState>) -> Router {
 
     // Fall back to the compiled default until the juicehost config has been
     // fetched.
-    let max_size_bytes = state
-        .jh_config
-        .read()
-        .unwrap()
-        .as_ref()
-        .map(|c| c.hard_max_file_size_bytes as usize)
-        .unwrap_or_else(|| {
-            usize::try_from(juiceutils::config::defaults::MAX_FILE_SIZE_BYTES).unwrap_or(usize::MAX)
-        });
+    let max_size_bytes = state.jh_config.read().unwrap().as_ref().map_or_else(
+        || usize::try_from(juiceutils::config::defaults::MAX_FILE_SIZE_BYTES).unwrap_or(usize::MAX),
+        |c| c.hard_max_file_size_bytes as usize,
+    );
 
     let upload_router = Router::new()
         .route("/", post(upload::upload_handler))
@@ -256,7 +252,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             "/direct/parallel/complete",
             post(upload::direct_parallel_complete_handler),
         )
-        .layer(GovernorLayer::new(upload_governor_conf.clone()))
+        .layer(GovernorLayer::new(upload_governor_conf))
         .layer(middleware::from_fn(rate_limit_error_mapper))
         // Headroom for multipart framing on top of the declared file size.
         .layer(DefaultBodyLimit::max(
@@ -271,7 +267,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         ));
 
     let tus_data_router = tus::tus_data_routes()
-        .layer(GovernorLayer::new(tus_data_governor_conf.clone()))
+        .layer(GovernorLayer::new(tus_data_governor_conf))
         .layer(middleware::from_fn(rate_limit_error_mapper))
         .layer(DefaultBodyLimit::max(
             max_size_bytes + crate::constants::UPLOAD_SIZE_OVERHEAD_BYTES,
@@ -319,7 +315,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
     let validate_routes = Router::new()
         .route("/api/validate-host", post(validate_host_handler))
         .route("/api/ip", get(ip_handler))
-        .layer(GovernorLayer::new(action_governor_conf.clone()))
+        .layer(GovernorLayer::new(action_governor_conf))
         .layer(DefaultBodyLimit::max(64 * 1024));
 
     Router::new()

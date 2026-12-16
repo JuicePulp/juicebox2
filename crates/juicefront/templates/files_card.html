@@ -1,6 +1,6 @@
 <div id="{{ card_id }}" class="upload-card files-card" style="view-transition-name: main-card;" data-files-card="" data-component="files-card" aria-labelledby="{{ header_id }}">
 <header id="{{ header_id }}" class="upload-header upload-header--centered">
-<h1 class="upload-header__title"><img src="/static/assets/logo_big.webp?v=2" alt="Juicebox" class="upload-header__logo" width="64" height="64" loading="eager" fetchpriority="high">{{ title }}</h1>
+<h1 class="upload-header__title"><img src="/static/assets/logo_big.webp?v={{ asset_version }}" alt="Juicebox" class="upload-header__logo" width="64" height="64" loading="eager" fetchpriority="high">{{ title }}</h1>
 {% if subtitle != "" %}<p class="upload-header__subtitle">{{ subtitle }}</p>{% endif %}
 </header>
 <section class="upldfs" data-upldfs="" aria-label="Uploaded files">

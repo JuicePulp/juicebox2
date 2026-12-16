@@ -14,7 +14,7 @@
 
 @font-face {
   font-family: "Pixel Modal";
-  src: url("/static/assets/modal.woff2?v=2") format("woff2"),
+  src: url("/static/assets/modal.woff2?v=__ASSET_VERSION__") format("woff2"),
     url("/static/assets/legacy/modal.ttf") format("truetype");
   font-weight: normal;
   font-style: normal;

@@ -433,7 +433,7 @@ async fn serve_live_upload(
     ))
 }
 
-/// Serves from the R2 hot tier with ETag and range support; `None` when R2 is
+/// Serves from the R2 hot tier with `ETag` and range support; `None` when R2 is
 /// unconfigured or fails, so the caller can fall back to local storage.
 #[expect(clippy::too_many_arguments)]
 async fn serve_r2_response(

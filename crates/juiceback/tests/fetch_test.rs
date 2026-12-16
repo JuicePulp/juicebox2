@@ -139,7 +139,7 @@ async fn full_tunnel_flow_stores_file_and_links_owner() {
             .unwrap()
             .starts_with("http://localhost:6402/v/")
     );
-    assert!(!file["delete_token"].as_str().unwrap().is_empty());
+    assert_ne!(file["delete_token"].as_str().unwrap(), "");
 
     let (status, _) = get_fetch(&app, &job_id, None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);

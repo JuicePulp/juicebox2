@@ -8,13 +8,13 @@
 <title>{{ head.title }}</title>
 <meta name="description" content="{{ head.description }}">
 <meta name="x-commit-ref" content="{{ head.commit_label }}">
-<link rel="icon" href="/static/assets/logo.png">
-<link rel="apple-touch-icon" href="/static/assets/logo.png">
-<link rel="preload" as="font" href="/static/assets/general-latin.woff2?v=1" type="font/woff2" crossorigin>
-<link rel="preload" as="font" href="/static/assets/secondary.woff2?v=1" type="font/woff2" crossorigin>
-<link rel="preload" as="font" href="/static/assets/num.woff2?v=1" type="font/woff2" crossorigin>
-<link rel="preload" as="font" href="/static/assets/title.woff2?v=1" type="font/woff2" crossorigin>
-<link rel="preload" as="image" href="/static/assets/mainlogo.avif?v=1" type="image/avif">
+<link rel="icon" href="/static/assets/logo.png?v={{ head.asset_version }}">
+<link rel="apple-touch-icon" href="/static/assets/logo.png?v={{ head.asset_version }}">
+<link rel="preload" as="font" href="/static/assets/general-latin.woff2?v={{ head.asset_version }}" type="font/woff2" crossorigin>
+<link rel="preload" as="font" href="/static/assets/secondary.woff2?v={{ head.asset_version }}" type="font/woff2" crossorigin>
+<link rel="preload" as="font" href="/static/assets/num.woff2?v={{ head.asset_version }}" type="font/woff2" crossorigin>
+<link rel="preload" as="font" href="/static/assets/title.woff2?v={{ head.asset_version }}" type="font/woff2" crossorigin>
+<link rel="preload" as="image" href="/static/assets/mainlogo.avif?v={{ head.asset_version }}" type="image/avif">
 <link rel="preconnect" href="https://f.juicey.dev">
 <link rel="preconnect" href="https://ff.juicey.dev">
 {% for link in head.hreflang %}<link rel="alternate" hreflang="{{ link.code }}" href="{{ link.href }}">

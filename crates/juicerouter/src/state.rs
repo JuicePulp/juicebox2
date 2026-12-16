@@ -463,14 +463,15 @@ impl AppState {
         if previous == current {
             return;
         }
-        match current {
-            HealthState::Healthy => tracing::info!(
+        if current == HealthState::Healthy {
+            tracing::info!(
                 "node {} healthy at {} ({} ms)",
                 node.region,
                 node.url,
                 latency.unwrap_or_default()
-            ),
-            _ => tracing::warn!(
+            );
+        } else {
+            tracing::warn!(
                 "node {} {} at {}: {}",
                 node.region,
                 match current {
@@ -481,7 +482,7 @@ impl AppState {
                 },
                 node.url,
                 error.as_deref().unwrap_or("no details")
-            ),
+            );
         }
     }
 

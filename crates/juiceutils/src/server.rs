@@ -16,7 +16,6 @@ use tower::Service;
 
 /// Throwaway certificate for local development.
 #[must_use]
-
 pub fn generate_self_signed_cert() -> (CertificateDer<'static>, PrivateKeyDer<'static>) {
     let certified_key =
         generate_simple_self_signed(vec!["juicebox.local".into()]).expect("rcgen self-sign failed");

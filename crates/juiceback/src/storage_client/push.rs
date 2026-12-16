@@ -48,7 +48,7 @@ pub async fn push_file_streaming(
     let encoded_fn =
         percent_encoding::utf8_percent_encode(filename, percent_encoding::NON_ALPHANUMERIC)
             .to_string();
-    let url = format!("{}/internal/file/stream/{}/{}", target_base, id, encoded_fn);
+    let url = format!("{target_base}/internal/file/stream/{id}/{encoded_fn}");
     let stream = tokio_stream::wrappers::ReceiverStream::new(chunk_rx);
     let body = reqwest::Body::wrap_stream(stream);
 

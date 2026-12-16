@@ -335,9 +335,6 @@ mod tests {
         assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
         assert!(!response.headers().contains_key("set-cookie"));
         assert!(!response.headers().contains_key(header::CONTENT_LENGTH));
-        assert_eq!(
-            response.headers()["content-range"],
-            "bytes 0-1/999999"
-        );
+        assert_eq!(response.headers()["content-range"], "bytes 0-1/999999");
     }
 }

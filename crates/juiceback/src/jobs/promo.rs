@@ -365,21 +365,20 @@ async fn promo_sweep_once(state: &Arc<AppState>) {
         reserved_count += 1;
         let state_clone = Arc::clone(state);
         let id = candidate.id.clone();
-        let host_opt = promote_host.clone();
+        let host_opt = promote_host;
         tokio::spawn(async move {
             promote_one(&state_clone, &id, host_opt.as_deref()).await;
         });
     }
 
-    if !state_rows.is_empty() {
-        if let Err(e) = state
+    if !state_rows.is_empty()
+        && let Err(e) = state
             .db_call("promo_state_upsert", move |db| {
                 db::upsert_promo_state(db, &state_rows)
             })
             .await
-        {
-            tracing::error!("promo: promo_state upsert failed: {:?}", e);
-        }
+    {
+        tracing::error!("promo: promo_state upsert failed: {:?}", e);
     }
     if let Err(e) = state
         .db_call("promo_state_prune", db::prune_promo_state)

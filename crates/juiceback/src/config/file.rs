@@ -2,7 +2,7 @@ use std::{collections::HashMap, path::PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize, Default)]
 pub struct FileConfig {
     #[serde(default)]
     pub server: ServerFile,
@@ -186,7 +186,7 @@ pub struct FeaturesFile {
     pub allow_private_fetch: bool,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize, Default)]
 pub struct RegionsFile {
     #[serde(default)]
     pub public_juicehosts: Option<HashMap<String, String>>,
@@ -392,25 +392,6 @@ const fn default_embed_min_ttl_remaining_secs() -> i64 {
     3600
 }
 
-impl Default for FileConfig {
-    fn default() -> Self {
-        Self {
-            server: ServerFile::default(),
-            urls: UrlsFile::default(),
-            cors: CorsFile::default(),
-            report: ReportFile::default(),
-            cloudflare: CloudflareFile::default(),
-            cobalt: CobaltFile::default(),
-            dte: DteFile::default(),
-            features: FeaturesFile::default(),
-            regions: RegionsFile::default(),
-            r2: R2File::default(),
-            promo: PromoFile::default(),
-            sentry: juiceutils::config::SentrySettings::default(),
-        }
-    }
-}
-
 impl Default for ServerFile {
     fn default() -> Self {
         Self {
@@ -478,14 +459,6 @@ impl Default for FeaturesFile {
             secure_cookies: default_secure_cookies(),
             direct_upload_enabled: false,
             allow_private_fetch: false,
-        }
-    }
-}
-
-impl Default for RegionsFile {
-    fn default() -> Self {
-        Self {
-            public_juicehosts: None,
         }
     }
 }

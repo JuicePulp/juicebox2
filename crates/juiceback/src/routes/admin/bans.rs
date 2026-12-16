@@ -287,7 +287,9 @@ pub async fn import_bans_handler(
         }
 
         if !is_full_ban_hash(&ban_hash) {
-            errors.push(format!("entry {entry_no}: hash must be a full 64-character hex hash"));
+            errors.push(format!(
+                "entry {entry_no}: hash must be a full 64-character hex hash"
+            ));
             continue;
         }
 

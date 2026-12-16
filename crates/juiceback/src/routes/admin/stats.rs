@@ -36,9 +36,7 @@ pub async fn stats_overview_handler(
     _admin: AdminUser,
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<AdminStatsOverview>, AppError> {
-    let overview = state
-        .db_call("stats_overview", |db| db::site_overview(db))
-        .await?;
+    let overview = state.db_call("stats_overview", db::site_overview).await?;
     Ok(Json(AdminStatsOverview {
         site_visitors: overview.site_visitors,
         site_visits: overview.site_visits,

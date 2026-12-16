@@ -258,7 +258,7 @@ async fn load_7z_entries(
     id: &str,
     file_size: u64,
 ) -> Option<ArchiveListing> {
-    if file_size < 32 || file_size > MAX_7Z_BYTES {
+    if !(32..=MAX_7Z_BYTES).contains(&file_size) {
         return None;
     }
     let bytes = read_range_capped(storage, id, 0, file_size - 1, MAX_7Z_BYTES).await?;
@@ -268,7 +268,7 @@ async fn load_7z_entries(
             sevenz_rust::SevenZReader::new(cursor, file_size, sevenz_rust::Password::empty());
         reader.map(|reader| {
             let mut out = Vec::new();
-            for f in reader.archive().files.iter() {
+            for f in &reader.archive().files {
                 if f.name.is_empty() || f.is_anti_item {
                     continue;
                 }
@@ -461,7 +461,7 @@ async fn load_gz_entry(
         let raw = &rest[..end];
         if !raw.is_empty() {
             let text = String::from_utf8_lossy(raw);
-            if !text.chars().any(|c| c.is_control()) {
+            if !text.chars().any(char::is_control) {
                 name = Some(text.into_owned());
             }
         }
@@ -474,10 +474,7 @@ async fn load_gz_entry(
     let display = match name {
         Some(n) if !n.trim().is_empty() => n,
         _ => {
-            let stem = filename
-                .rsplit_once('.')
-                .map(|(s, _)| s)
-                .unwrap_or(filename);
+            let stem = filename.rsplit_once('.').map_or(filename, |(s, _)| s);
             if stem.trim().is_empty() {
                 "archive contents".to_string()
             } else {

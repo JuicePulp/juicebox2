@@ -821,7 +821,7 @@ mod tests {
         let (accepted, _) = registry.register_ids("s1", &["file-1".to_owned()]);
         assert_eq!(accepted.len(), 1);
         let (accepted, rejected) = registry.register_ids("s2", &["file-1".to_owned()]);
-        assert!(accepted.is_empty());
+        assert_eq!(accepted, [] as [std::string::String; 0]);
         assert_eq!(rejected[0].reason, "served by another device");
     }
 

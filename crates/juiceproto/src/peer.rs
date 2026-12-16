@@ -351,10 +351,7 @@ mod tests {
                 },
                 "request",
             ),
-            (
-                PeerServerMessage::EndChunks { request_id: 1 },
-                "end_chunks",
-            ),
+            (PeerServerMessage::EndChunks { request_id: 1 }, "end_chunks"),
             (
                 PeerServerMessage::Abort {
                     request_id: 1,

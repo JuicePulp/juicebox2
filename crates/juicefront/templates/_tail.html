@@ -12,7 +12,8 @@
 <script id="jb-i18n" type="application/json">{{ shell.i18n_json|safe }}</script>
 <script id="jb-icons" type="application/json">{{ shell.icons_json|safe }}</script>
 {% for s in shell.extra_scripts %}<script type="module" src="{{ s }}?v={{ shell.asset_version }}"></script>
-{% endfor %}<script type="module" src="/static/js/ui/modals.js?v={{ shell.asset_version }}"></script>
+{% endfor %}{% if !shell.ads_html.is_empty() %}<script type="module" src="/static/js/ui/ads.js?v={{ shell.asset_version }}"></script>
+{% endif %}<script type="module" src="/static/js/ui/modals.js?v={{ shell.asset_version }}"></script>
 <script type="module" src="/static/js/ui/sounds.js?v={{ shell.asset_version }}"></script>
 <script type="module" src="/static/js/ui/global.js?v={{ shell.asset_version }}"></script>
 </body>

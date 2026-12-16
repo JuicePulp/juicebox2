@@ -26,7 +26,10 @@ fn part_session(total_parts: usize, declared_size: u64) -> crate::tus::PartSessi
 #[test]
 fn parse_tus_metadata_empty() {
     let result = parse_tus_metadata(None);
-    assert!(result.is_empty());
+    assert_eq!(
+        result,
+        [] as [(std::string::String, std::string::String); 0]
+    );
 }
 
 #[test]
@@ -54,7 +57,10 @@ fn parse_tus_metadata_multiple_pairs() {
 fn parse_tus_metadata_invalid_base64() {
     let header = axum::http::HeaderValue::from_static("key !!!invalid!!!");
     let result = parse_tus_metadata(Some(&header));
-    assert!(result.is_empty());
+    assert_eq!(
+        result,
+        [] as [(std::string::String, std::string::String); 0]
+    );
 }
 
 #[test]

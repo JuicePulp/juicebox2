@@ -247,25 +247,27 @@ impl LocalBackend {
             if sidecar.mtime < cutoff
                 && !data_ids.contains(sidecar.id.as_str())
                 && !live.is_active(&sidecar.id)
+                && matches!(tokio::fs::remove_file(&sidecar.path).await, Ok(()))
             {
-                if let Ok(()) = tokio::fs::remove_file(&sidecar.path).await {
-                    stats.files += 1;
-                }
+                stats.files += 1;
             }
         }
         for sidecar in &reserves {
-            if sidecar.mtime < cutoff && !live.is_active(&sidecar.id) {
-                if let Ok(()) = tokio::fs::remove_file(&sidecar.path).await {
-                    stats.files += 1;
-                }
+            if sidecar.mtime < cutoff
+                && !live.is_active(&sidecar.id)
+                && matches!(tokio::fs::remove_file(&sidecar.path).await, Ok(()))
+            {
+                stats.files += 1;
             }
         }
         // A capability without its data file is a half-published upload.
         for (id, (path, mtime)) in &capabilities {
-            if *mtime < cutoff && !data_ids.contains(id.as_str()) && !live.is_active(id) {
-                if let Ok(()) = tokio::fs::remove_file(path).await {
-                    stats.files += 1;
-                }
+            if *mtime < cutoff
+                && !data_ids.contains(id.as_str())
+                && !live.is_active(id)
+                && matches!(tokio::fs::remove_file(path).await, Ok(()))
+            {
+                stats.files += 1;
             }
         }
 
@@ -923,9 +925,9 @@ fn copy_part_blocking(
             let rc = unsafe {
                 libc::copy_file_range(
                     part.as_raw_fd(),
-                    &mut in_off,
+                    &raw mut in_off,
                     target.as_raw_fd(),
-                    &mut out_off,
+                    &raw mut out_off,
                     want,
                     0,
                 )
@@ -1236,7 +1238,7 @@ impl LocalBackend {
     async fn write_local(
         &self,
         id: &str,
-        path: &PathBuf,
+        path: &Path,
         ext: &str,
         mut data: ByteStream,
     ) -> Result<(), StorageError> {
@@ -1313,7 +1315,7 @@ pub(super) async fn link_or_rename(src: &Path, dst: &Path) -> Result<(), Storage
     }
 }
 
-async fn publish_new_file(temp: &PathBuf, target: &PathBuf) -> Result<(), StorageError> {
+async fn publish_new_file(temp: &Path, target: &Path) -> Result<(), StorageError> {
     link_or_rename(temp, target).await
 }
 

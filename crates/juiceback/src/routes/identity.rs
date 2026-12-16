@@ -138,12 +138,12 @@ pub(crate) async fn user_identity_middleware(
                 .append(header::SET_COOKIE, header_val);
         }
     }
-    if had_legacy {
-        if let Ok(value) = HeaderValue::from_str(&crate::auth::clear_legacy_user_cookie(
+    if had_legacy
+        && let Ok(value) = HeaderValue::from_str(&crate::auth::clear_legacy_user_cookie(
             state.config.secure_cookies,
-        )) {
-            response.headers_mut().append(header::SET_COOKIE, value);
-        }
+        ))
+    {
+        response.headers_mut().append(header::SET_COOKIE, value);
     }
 
     response

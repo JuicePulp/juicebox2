@@ -22,7 +22,6 @@ pub fn with_connect_info(mut req: Request<Body>) -> Request<Body> {
     req
 }
 
-#[must_use]
 pub fn mock_router(state: Arc<AppState>) -> axum::Router {
     build_router(state).layer(MockConnectInfo(mock_addr()))
 }

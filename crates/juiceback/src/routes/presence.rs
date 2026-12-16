@@ -237,7 +237,7 @@ async fn handle_device_socket(
                                         device_name: device_name.clone(),
                                     });
                                 }
-                                Some("upload_complete") | Some("upload_error") => {
+                                Some("upload_complete" | "upload_error") => {
                                 }
                                 _ => {}
                             }
@@ -249,15 +249,14 @@ async fn handle_device_socket(
             }
 
             outgoing = device_rx.recv() => {
-                if let Some(text) = outgoing {
-                    if socket.send(Message::Text(text.into())).await.is_err() {
+                if let Some(text) = outgoing
+                    && socket.send(Message::Text(text.into())).await.is_err() {
                         break;
                     }
-                }
             }
 
             // Periodic so a revoked device or expired token closes even while idle.
-            _ = tokio::time::sleep(Duration::from_secs(10)) => {
+            () = tokio::time::sleep(Duration::from_secs(10)) => {
                 let did = device_id.clone();
                 let uid = user_id.clone();
                 let still_paired = state.db_call("revalidate_device_ws", move |db| {
@@ -366,7 +365,7 @@ pub async fn presence_sse_handler(
         })
         .clone();
 
-    let user_id_clone = user_id.clone();
+    let user_id_clone = user_id;
     let state_clone = Arc::clone(&state);
 
     let stream = async_stream::stream! {

@@ -77,14 +77,13 @@ pub fn cache_variants(
         id,
         filename,
     )];
-    if crate::utils::is_official_host(config, storage_host.unwrap_or("")) {
-        if let Some(router) = config
+    if crate::utils::is_official_host(config, storage_host.unwrap_or(""))
+        && let Some(router) = config
             .router_base_url
             .as_deref()
             .filter(|s| !s.trim().is_empty())
-        {
-            bases.push(crate::utils::public_url(router, None, id, filename));
-        }
+    {
+        bases.push(crate::utils::public_url(router, None, id, filename));
     }
     let mut urls = Vec::with_capacity(bases.len() * 3 + 1);
     for v_url in bases {

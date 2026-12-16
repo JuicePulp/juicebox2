@@ -17,9 +17,8 @@ fn freeze_auth(headers: &HeaderMap, state: &AppState) -> Result<Option<String>, 
     required_file_capability(headers, state.api_key_configured(), |key| {
         state.api_key_valid(key)
     })
-    .map_err(|e| {
+    .inspect_err(|_e| {
         tracing::warn!("auth: rejected freeze request - invalid API key or capability");
-        e
     })
 }
 

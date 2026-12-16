@@ -214,13 +214,11 @@ async fn resolve_public_addrs(
             "host did not resolve: {normalized}"
         )));
     }
-    if !allow_private {
-        if let Some(addr) = addrs.iter().find(|addr| !is_public_ip(addr.ip())) {
-            return Err(HostError::NonPublicAddress(format!(
-                "refusing to reach non-public address: {}",
-                addr.ip()
-            )));
-        }
+    if !allow_private && let Some(addr) = addrs.iter().find(|addr| !is_public_ip(addr.ip())) {
+        return Err(HostError::NonPublicAddress(format!(
+            "refusing to reach non-public address: {}",
+            addr.ip()
+        )));
     }
     addrs.sort_unstable();
     addrs.dedup();
@@ -313,24 +311,21 @@ pub(crate) async fn resolve_juicehost_target(
     state: &Arc<AppState>,
     host: Option<&str>,
 ) -> Result<JuicehostTarget, HostError> {
-    match host.map(str::trim).filter(|h| !h.is_empty()) {
-        Some(h) => {
-            let mut target = custom_juicehost_target(h).await?;
-            let local_http = target.base_url.starts_with("http://127.0.0.1")
-                || target.base_url.starts_with("http://localhost");
-            let secure = target.base_url.starts_with("https://") || local_http;
-            if secure && state.is_official_host(h) {
-                target.headers = state.juicehost_headers.clone();
-            }
-            Ok(target)
+    if let Some(h) = host.map(str::trim).filter(|h| !h.is_empty()) {
+        let mut target = custom_juicehost_target(h).await?;
+        let local_http = target.base_url.starts_with("http://127.0.0.1")
+            || target.base_url.starts_with("http://localhost");
+        let secure = target.base_url.starts_with("https://") || local_http;
+        if secure && state.is_official_host(h) {
+            target.headers = state.juicehost_headers.clone();
         }
-        None => {
-            require_juicehost_url(&state.config.juicehost_url)?;
-            Ok(JuicehostTarget {
-                base_url: state.config.juicehost_url.trim_end_matches('/').to_string(),
-                client: state.http.clone(),
-                headers: state.juicehost_headers.clone(),
-            })
-        }
+        Ok(target)
+    } else {
+        require_juicehost_url(&state.config.juicehost_url)?;
+        Ok(JuicehostTarget {
+            base_url: state.config.juicehost_url.trim_end_matches('/').to_string(),
+            client: state.http.clone(),
+            headers: state.juicehost_headers.clone(),
+        })
     }
 }

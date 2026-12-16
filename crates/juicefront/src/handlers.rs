@@ -521,7 +521,13 @@ fn head_ctx(
         title,
         description,
         canonical,
-        og_image: absolute_url(headers, "/static/assets/og-image.png?v=2"),
+        og_image: absolute_url(
+            headers,
+            &format!(
+                "/static/assets/og-image.png?v={}",
+                env!("JUICEFRONT_ASSET_VERSION")
+            ),
+        ),
         body_class,
         commit_label: metadata::commit_label(),
         structured_data: metadata::structured_data_json(),
@@ -695,7 +701,7 @@ struct CssAssets {
 
 static CSS_ASSETS: std::sync::OnceLock<CssAssets> = std::sync::OnceLock::new();
 
-/// FNV-1a 64-bit; used only for the stylesheet ETag.
+/// FNV-1a 64-bit; used only for the stylesheet `ETag`.
 fn fnv1a(bytes: &[u8]) -> u64 {
     let mut hash = 0xcbf2_9ce4_8422_2325_u64;
     for &byte in bytes {
@@ -708,7 +714,10 @@ fn fnv1a(bytes: &[u8]) -> u64 {
 fn css_assets() -> &'static CssAssets {
     CSS_ASSETS.get_or_init(|| {
         use std::io::Write as _;
-        let source = CSS_BUNDLE.as_bytes();
+        // Font URLs inside the stylesheet carry this token so a static change
+        // also refreshes their immutable cache entries.
+        let source = CSS_BUNDLE.replace("__ASSET_VERSION__", env!("JUICEFRONT_ASSET_VERSION"));
+        let source = source.as_bytes();
         let gzip = (|| -> std::io::Result<Vec<u8>> {
             let mut encoder =
                 flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::new(6));
@@ -729,7 +738,7 @@ fn css_assets() -> &'static CssAssets {
         })()
         .unwrap_or_else(|_| source.to_vec());
         CssAssets {
-            identity: Bytes::from_static(source),
+            identity: Bytes::copy_from_slice(source),
             gzip: gzip.into(),
             br: br.into(),
             zstd: zstd.into(),
@@ -792,6 +801,10 @@ pub async fn agents_txt() -> Response<Body> {
     plain_text_response(include_str!("../static/agents.txt"))
 }
 
+pub async fn llms_txt() -> Response<Body> {
+    plain_text_response(include_str!("../static/llms.txt"))
+}
+
 fn locale_from_path(path: Option<Path<String>>) -> Option<&'static str> {
     match path {
         Some(Path(code)) => {
@@ -843,6 +856,7 @@ struct UploadCardTpl {
     uploaded: Option<UploadedFile>,
     repo_url: String,
     commit_short: String,
+    asset_version: &'static str,
 }
 
 struct RetentionOpt {
@@ -969,9 +983,7 @@ pub async fn upload_target_proxy(
 
 /// Forwards the router's node list so the frontend can fall back to another
 /// healthy host when a targeted upload lookup fails.
-pub async fn router_hosts_proxy(
-    State(state): State<Arc<AppState>>,
-) -> Response<Body> {
+pub async fn router_hosts_proxy(State(state): State<Arc<AppState>>) -> Response<Body> {
     let Some(router_url) = state
         .config
         .router_url
@@ -982,7 +994,13 @@ pub async fn router_hosts_proxy(
         return (StatusCode::SERVICE_UNAVAILABLE, "router not configured").into_response();
     };
     let url = format!("{}/hosts", router_url.trim_end_matches('/'));
-    let response = match state.http.get(url).timeout(Duration::from_millis(1_500)).send().await {
+    let response = match state
+        .http
+        .get(url)
+        .timeout(Duration::from_millis(1_500))
+        .send()
+        .await
+    {
         Ok(response) if response.status().is_success() => response,
         Ok(response) => {
             tracing::warn!("router hosts returned {}", response.status());
@@ -1116,6 +1134,7 @@ pub async fn index(
         uploaded,
         repo_url: metadata::REPO_URL.to_owned(),
         commit_short: metadata::commit_short_hash(),
+        asset_version: env!("JUICEFRONT_ASSET_VERSION"),
     }
     .render()
     .unwrap_or_default();
@@ -1197,6 +1216,7 @@ struct FilesTpl {
     actions: Vec<CardAction>,
     has_actions: bool,
     files: Vec<FileRow>,
+    asset_version: &'static str,
 }
 
 #[derive(Clone)]
@@ -1515,7 +1535,7 @@ pub async fn files_page(
     let custom_id = data.eff.config.custom_id.unwrap_or(true);
     let timestamp = now_ms();
     let mut server_files = server_files;
-    server_files.sort_by(|a, b| b.uploaded_at.cmp(&a.uploaded_at));
+    server_files.sort_by_key(|file| std::cmp::Reverse(file.uploaded_at));
     let rows: Vec<FileRow> = file_rows(
         &cx,
         locale,
@@ -1551,6 +1571,7 @@ pub async fn files_page(
         has_actions: !actions.is_empty(),
         actions,
         files: rows,
+        asset_version: env!("JUICEFRONT_ASSET_VERSION"),
     }
     .render()
     .unwrap_or_default();
@@ -2223,6 +2244,7 @@ struct AdminTpl {
     page: &'static str,
     title: String,
     scripts: Vec<String>,
+    asset_version: &'static str,
 }
 
 #[derive(Clone, Copy)]
@@ -2295,6 +2317,7 @@ fn admin_html(page: AdminPage) -> Response<Body> {
             .iter()
             .map(|script| (*script).to_owned())
             .collect(),
+        asset_version: env!("JUICEFRONT_ASSET_VERSION"),
     }
     .render()
     .unwrap_or_default();

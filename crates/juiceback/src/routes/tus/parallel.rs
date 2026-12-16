@@ -49,14 +49,13 @@ pub(crate) fn try_collect_finalized_parts(
         return None;
     }
 
-    let (part_ids, full_size) = match collect_ordered_parts(&session, total) {
-        Some(parts) => parts,
-        None => {
-            tracing::warn!(
-                "parallel session {session_id}: {finalized}/{total} parts finalized but the part set is incomplete; waiting for the missing part"
-            );
-            return None;
-        }
+    let (part_ids, full_size) = if let Some(parts) = collect_ordered_parts(&session, total) {
+        parts
+    } else {
+        tracing::warn!(
+            "parallel session {session_id}: {finalized}/{total} parts finalized but the part set is incomplete; waiting for the missing part"
+        );
+        return None;
     };
 
     if session.finalizing.swap(true, Ordering::SeqCst) {
@@ -244,8 +243,7 @@ pub(crate) async fn finalize_concat(
     let owner = state
         .part_sessions
         .get(session_id)
-        .map(|session| session.user_id.clone())
-        .unwrap_or_else(|| meta.user_id.clone());
+        .map_or_else(|| meta.user_id.clone(), |session| session.user_id.clone());
     state
         .db_call("own_parallel_tus_file", move |db| {
             db::add_client_file(db, &owner, &owned_record)

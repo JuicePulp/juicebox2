@@ -14,8 +14,14 @@ rust-version = "1.88"
 license = "GPL-3.0-or-later"
 
 [workspace.lints.clippy]
-pedantic = "warn"
-nursery = "warn"
+# `clippy::all` stays on. `pedantic` and `nursery` produced hundreds of
+# style-only warnings that were never acted on, so they stay off to keep the
+# baseline clean and enforceable.
+pedantic = "allow"
+nursery = "allow"
+# Wide handler signatures and complex state types are the house style.
+too_many_arguments = "allow"
+type_complexity = "allow"
 
 [workspace.dependencies]
 aes-gcm = "0.11"

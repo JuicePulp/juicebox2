@@ -55,10 +55,10 @@ fn cors_layer(config: &crate::config::Config) -> CorsLayer {
     let origins = if configured.is_empty() {
         let mut fallback: Vec<HeaderValue> = Vec::new();
         for base in [&config.router.home_url, &config.router.public_base_url] {
-            if let Ok(url) = url::Url::parse(base) {
-                if let Ok(origin) = url.origin().ascii_serialization().parse() {
-                    fallback.push(origin);
-                }
+            if let Ok(url) = url::Url::parse(base)
+                && let Ok(origin) = url.origin().ascii_serialization().parse()
+            {
+                fallback.push(origin);
             }
         }
         fallback.extend([
@@ -139,7 +139,7 @@ async fn route_info(
     let id = parse_id(&id)?;
     let route = clean_route(query.route.as_deref().unwrap_or("v"));
     if let Some(provided) = query.path.as_deref()
-        && safe_relative_path(&route, &id, provided).is_none()
+        && safe_relative_path(route, &id, provided).is_none()
     {
         return Err(ApiError::BadRequest("invalid file path"));
     }

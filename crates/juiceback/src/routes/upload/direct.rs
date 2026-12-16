@@ -99,12 +99,12 @@ pub async fn direct_upload_reserve_handler(
         .filter(|s| !s.is_empty())
         .map(str::to_string);
 
-    if let Some(ref wanted) = requested_device_id {
-        if !device_connected(&state, &user_id, wanted) {
-            return Err(AppError::BadRequest(
-                "Unknown device. Pair juicebox-plus first.".into(),
-            ));
-        }
+    if let Some(ref wanted) = requested_device_id
+        && !device_connected(&state, &user_id, wanted)
+    {
+        return Err(AppError::BadRequest(
+            "Unknown device. Pair juicebox-plus first.".into(),
+        ));
     }
 
     let selected_host = match body
@@ -131,9 +131,7 @@ pub async fn direct_upload_reserve_handler(
     let encrypted_ip = encrypted_client_ip(&state, &headers, addr);
 
     let region_juicehost = region_host(&state, &headers, addr);
-    let candidate_host = selected_host
-        .or(region_juicehost)
-        .or(default_storage_host);
+    let candidate_host = selected_host.or(region_juicehost).or(default_storage_host);
     let storage_host = crate::storage_client::resolve_capacity_host(
         &state,
         candidate_host.as_deref(),

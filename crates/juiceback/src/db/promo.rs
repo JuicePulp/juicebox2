@@ -130,10 +130,10 @@ pub fn upsert_promo_state(conn: &Connection, rows: &[(String, i64, i64, i64)]) -
 }
 
 pub fn prune_promo_state(conn: &Connection) -> Result<usize> {
-    Ok(conn.execute(
+    conn.execute(
         "DELETE FROM promo_state WHERE file_id NOT IN (SELECT id FROM files)",
         [],
-    )? as usize)
+    )
 }
 
 /// True when no attempt is recorded or the cooldown elapsed; negative = zero.
@@ -168,10 +168,10 @@ pub fn record_embed_attempt(conn: &Connection, file_id: &str, now: i64) -> Resul
 
 /// Moves to `tier` and clears the pin so automation may move it again.
 pub fn set_file_tier(conn: &Connection, id: &str, tier: &str, r2_key: &str) -> Result<usize> {
-    Ok(conn.execute(
+    conn.execute(
         "UPDATE files SET tier = ?1, r2_key = ?2, tier_pinned = 0 WHERE id = ?3",
         params![tier, r2_key, id],
-    )? as usize)
+    )
 }
 
 pub fn set_file_tier_manual(
@@ -180,10 +180,10 @@ pub fn set_file_tier_manual(
     tier: &str,
     r2_key: &str,
 ) -> Result<usize> {
-    Ok(conn.execute(
+    conn.execute(
         "UPDATE files SET tier = ?1, r2_key = ?2, tier_pinned = 1 WHERE id = ?3",
         params![tier, r2_key, id],
-    )? as usize)
+    )
 }
 
 pub fn hot_usage(conn: &Connection) -> Result<(i64, i64)> {

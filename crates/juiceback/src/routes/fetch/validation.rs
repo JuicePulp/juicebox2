@@ -57,7 +57,6 @@ pub(crate) async fn validate_source_url(
     Ok(parsed.to_string())
 }
 
-#[must_use]
 pub(crate) fn require_cobalt_enabled(state: &AppState) -> Result<(), AppError> {
     if !state.config.cobalt_enabled {
         return Err(AppError::NotFound);

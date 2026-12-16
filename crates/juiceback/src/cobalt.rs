@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use serde::Deserialize;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FetchOptions {
     /// Storage node selected by the client; `None` uses the server default.
     pub storage_host: Option<String>,
@@ -112,7 +112,7 @@ pub fn build_request_body(url: &str, opts: &FetchOptions) -> serde_json::Value {
     })
 }
 
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 pub struct CobaltPickerItem {
     #[serde(default)]
     pub r#type: String,

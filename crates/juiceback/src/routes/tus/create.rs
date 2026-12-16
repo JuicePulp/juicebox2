@@ -107,9 +107,8 @@ pub async fn create_upload_handler(
         ),
         None => None,
     };
-    let storage_upload_mode = find_meta(&metadata, "upload_mode")
-        .map(UploadMode::from)
-        .unwrap_or(UploadMode::Standard);
+    let storage_upload_mode =
+        find_meta(&metadata, "upload_mode").map_or(UploadMode::Standard, UploadMode::from);
 
     let session_id = find_meta(&metadata, "session_id").map(ToString::to_string);
     let part_index = parse_parallel_number(find_meta(&metadata, "part_index"))?;
@@ -276,9 +275,9 @@ pub async fn create_upload_handler(
                 } else {
                     response = response.header("X-Juicebox-Part-Completing", "1");
                 }
-                return Ok(response
+                return response
                     .body(axum::body::Body::empty())
-                    .map_err(|_| AppError::Internal("response build failed".into()))?);
+                    .map_err(|_| AppError::Internal("response build failed".into()));
             }
             Entry::Vacant(entry) => {
                 entry.insert(id.clone());
@@ -391,12 +390,12 @@ pub async fn create_upload_handler(
     }
 
     let location = format!("/api/tus/{id}");
-    Ok(Response::builder()
+    Response::builder()
         .status(StatusCode::CREATED)
         .header("Location", &location)
         .header("Tus-Resumable", "1.0.0")
         .body(axum::body::Body::empty())
-        .map_err(|_| AppError::Internal("response build failed".into()))?)
+        .map_err(|_| AppError::Internal("response build failed".into()))
 }
 
 #[cfg(test)]

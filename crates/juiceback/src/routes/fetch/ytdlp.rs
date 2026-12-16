@@ -230,7 +230,7 @@ pub(crate) async fn run_ytdlp_tier(
         let pass_no = idx + 1;
         let bin = ytdlp_bin();
         tracing::info!("tier-3 pass {pass_no} via {proxy} ({stage_tag}): running {bin}");
-        let output = match tokio::time::timeout(
+        let output = if let Ok(r) = tokio::time::timeout(
             std::time::Duration::from_secs(crate::constants::FETCH_JOB_TIMEOUT_SECS),
             tokio::process::Command::new(ytdlp_bin())
                 .args(&args)
@@ -242,14 +242,13 @@ pub(crate) async fn run_ytdlp_tier(
         )
         .await
         {
-            Ok(r) => r.map_err(|e| {
+            r.map_err(|e| {
                 let bin = ytdlp_bin();
                 format!("failed to spawn {bin}: {e}")
-            })?,
-            Err(_) => {
-                last_err = Some("yt-dlp fallback timed out".into());
-                continue;
-            }
+            })?
+        } else {
+            last_err = Some("yt-dlp fallback timed out".into());
+            continue;
         };
 
         if !output.status.success() {
@@ -308,8 +307,7 @@ pub(crate) async fn run_ytdlp_tier(
 
     let name = path
         .file_name()
-        .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_else(|| "video.mp4".into());
+        .map_or_else(|| "video.mp4".into(), |n| n.to_string_lossy().to_string());
 
     let (meta, info_path) = read_ytdlp_meta(&out_dir, &path, &video_id).await;
 

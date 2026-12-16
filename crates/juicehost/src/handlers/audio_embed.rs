@@ -72,9 +72,9 @@ const PROGRESS_TRACK: &str = "0x555555";
 const VIDEO_FPS: u32 = 2;
 const FRAME_DURATION_TOLERANCE: f64 = 1.0;
 const LOGO_PNG: &[u8] = include_bytes!("../../../juicefront/static/assets/logo.png");
-const TITLE_FONT: &[u8] = include_bytes!("../../../juicefront/static/assets/legacy/title.ttf");
-const BODY_FONT: &[u8] = include_bytes!("../../../juicefront/static/assets/legacy/secondary.ttf");
-const WIDE_FONT: &[u8] = include_bytes!("../../../juicefront/static/assets/legacy/unifont.ttf");
+const TITLE_FONT: &[u8] = include_bytes!("../../assets/fonts/title.ttf");
+const BODY_FONT: &[u8] = include_bytes!("../../assets/fonts/secondary.ttf");
+const WIDE_FONT: &[u8] = include_bytes!("../../assets/fonts/unifont.ttf");
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug, Clone)]
@@ -409,7 +409,7 @@ pub async fn prepare_for_discord(
     ));
     match tokio::time::timeout(PREVIEW_WAIT, &mut task).await {
         Ok(Ok(Some(generated))) => Some(generated.info),
-        Ok(Ok(None)) | Ok(Err(_)) => None,
+        Ok(Ok(None) | Err(_)) => None,
         Err(_) => {
             tracing::info!(
                 "audio embed generation for {id} is still running after preview wait; advertising media"
@@ -865,7 +865,7 @@ fn parse_youtube_metadata(value: &serde_json::Value) -> Vec<(String, String)> {
     let date = pick("release_date").map(format_metadata_date).or_else(|| {
         value
             .get("release_year")
-            .and_then(|item| item.as_u64())
+            .and_then(serde_json::Value::as_u64)
             .map(|year| year.to_string())
     });
     add_metadata_tag(&mut tags, "date", date.as_deref());
@@ -907,26 +907,26 @@ async fn fetch_youtube_metadata(video_id: &str) -> Result<Vec<(String, String)>,
         .arg("10")
         .arg("--retries")
         .arg("1");
-    if let Ok(proxy) = std::env::var("YTDLP_PROXY") {
-        if !proxy.trim().is_empty() {
-            cmd.arg("--proxy").arg(proxy);
-        }
+    if let Ok(proxy) = std::env::var("YTDLP_PROXY")
+        && !proxy.trim().is_empty()
+    {
+        cmd.arg("--proxy").arg(proxy);
     }
-    if let Ok(pot) = std::env::var("YTDLP_POT_BASE_URL") {
-        if !pot.trim().is_empty() {
-            cmd.arg("--extractor-args")
-                .arg(format!("youtubepot-bgutilhttp:base_url={pot}"));
-        }
+    if let Ok(pot) = std::env::var("YTDLP_POT_BASE_URL")
+        && !pot.trim().is_empty()
+    {
+        cmd.arg("--extractor-args")
+            .arg(format!("youtubepot-bgutilhttp:base_url={pot}"));
     }
-    if let Ok(runtime) = std::env::var("YTDLP_JS_RUNTIME") {
-        if !runtime.trim().is_empty() {
-            cmd.arg("--js-runtimes").arg(runtime);
-        }
+    if let Ok(runtime) = std::env::var("YTDLP_JS_RUNTIME")
+        && !runtime.trim().is_empty()
+    {
+        cmd.arg("--js-runtimes").arg(runtime);
     }
-    if let Ok(cookies) = std::env::var("YTDLP_COOKIES") {
-        if FsPath::new(&cookies).is_file() {
-            cmd.arg("--cookies").arg(cookies);
-        }
+    if let Ok(cookies) = std::env::var("YTDLP_COOKIES")
+        && FsPath::new(&cookies).is_file()
+    {
+        cmd.arg("--cookies").arg(cookies);
     }
     cmd.arg("--remote-components")
         .arg("ejs:github")
@@ -1357,13 +1357,12 @@ async fn generate(
         .map_err(|e| format!("write time font asset: {e}"))?;
 
     let mut thumbnail_image = None;
-    if let Some(video_id) = thumb_key.and_then(|key| key.strip_prefix("yt:")) {
-        if download_source_thumbnail(video_id, &thumb_source_temp)
+    if let Some(video_id) = thumb_key.and_then(|key| key.strip_prefix("yt:"))
+        && download_source_thumbnail(video_id, &thumb_source_temp)
             .await
             .is_ok()
-        {
-            thumbnail_image = Some(thumb_source_temp.as_path());
-        }
+    {
+        thumbnail_image = Some(thumb_source_temp.as_path());
     }
     if thumbnail_image.is_none()
         && source.has_cover

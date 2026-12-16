@@ -382,7 +382,9 @@ impl ZipRateLimiter {
             last: now,
         });
         let elapsed = now.duration_since(bucket.last).as_secs_f64();
-        bucket.tokens = (bucket.tokens + elapsed * Self::RATE_PER_SEC).min(Self::BURST);
+        bucket.tokens = elapsed
+            .mul_add(Self::RATE_PER_SEC, bucket.tokens)
+            .min(Self::BURST);
         bucket.last = now;
         if bucket.tokens >= 1.0 {
             bucket.tokens -= 1.0;

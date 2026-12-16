@@ -106,7 +106,9 @@ mod tests {
         assert_eq!(limiter.len_probe(), 2);
 
         for mut b in limiter.buckets.iter_mut() {
-            b.window_start = Instant::now() - Duration::from_secs(601);
+            b.window_start = Instant::now()
+                .checked_sub(Duration::from_secs(601))
+                .unwrap();
         }
         limiter.prune();
         assert_eq!(limiter.len_probe(), 0);

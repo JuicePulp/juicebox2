@@ -159,8 +159,14 @@ async fn geo_sweep_once(state: &Arc<AppState>, endpoint: &str) {
                 }
                 let item = by_ip[t.ip.as_str()];
                 let get = |k: &str| item.get(k).and_then(|v| v.as_str()).unwrap_or_default();
-                let lat = item.get("lat").and_then(|v| v.as_f64()).unwrap_or(0.0);
-                let lon = item.get("lon").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                let lat = item
+                    .get("lat")
+                    .and_then(serde_json::Value::as_f64)
+                    .unwrap_or(0.0);
+                let lon = item
+                    .get("lon")
+                    .and_then(serde_json::Value::as_f64)
+                    .unwrap_or(0.0);
                 let hash = t.ip_hash.clone();
                 let country = get("country").to_string();
                 let region = get("regionName").to_string();

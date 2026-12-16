@@ -369,10 +369,10 @@ pub async fn stream_protected_upload_to_juicehost(
 }
 
 /// Bounds the compressed bytes before decompression, shared by both gzip paths.
-fn multipart_chunk_stream<'a>(
-    field: axum::extract::multipart::Field<'a>,
+fn multipart_chunk_stream(
+    field: axum::extract::multipart::Field<'_>,
     wire_cap: i64,
-) -> impl futures::Stream<Item = Result<Bytes, std::io::Error>> + Send + 'a {
+) -> impl futures::Stream<Item = Result<Bytes, std::io::Error>> + Send + '_ {
     futures::stream::unfold((field, 0_i64), move |(mut f, mut total)| async move {
         match f.chunk().await {
             Ok(Some(chunk)) => {

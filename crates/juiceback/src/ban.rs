@@ -48,8 +48,9 @@ pub async fn middleware(
             let peer = req
                 .extensions()
                 .get::<ConnectInfo<SocketAddr>>()
-                .map(|value| value.0.ip())
-                .unwrap_or(IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED));
+                .map_or(IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED), |value| {
+                    value.0.ip()
+                });
             client_ip(req.headers(), peer, &state)
         })
         .to_string();

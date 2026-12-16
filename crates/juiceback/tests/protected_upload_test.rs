@@ -166,15 +166,18 @@ async fn protected_relay_roundtrip_stores_ciphertext_only() {
     assert_eq!(json["is_encrypted"], true);
     let id = json["id"].as_str().unwrap().to_string();
 
-    let pushes = captured.lock().unwrap();
-    assert_eq!(pushes.len(), 1);
-    let stored: Vec<u8> = pushes.concat();
-    assert!(stored.len() > PLAINTEXT.len());
-    assert_eq!(&stored[..4], b"JBC1");
-    assert!(
-        !stored.windows(PLAINTEXT.len()).any(|w| w == PLAINTEXT),
-        "plaintext must not appear in stored bytes"
-    );
+    let stored: Vec<u8> = {
+        let pushes = captured.lock().unwrap();
+        assert_eq!(pushes.len(), 1);
+        let stored: Vec<u8> = pushes.concat();
+        assert!(stored.len() > PLAINTEXT.len());
+        assert_eq!(&stored[..4], b"JBC1");
+        assert!(
+            !stored.windows(PLAINTEXT.len()).any(|w| w == PLAINTEXT),
+            "plaintext must not appear in stored bytes"
+        );
+        stored
+    };
     let key = juiceback::crypto_file::FileKey::from_hex(TEST_KEY_HEX).unwrap();
 
     let record = db_record(&state, &id).await;
@@ -345,8 +348,10 @@ async fn plain_relay_still_streams_plaintext() {
     assert_eq!(json["protected"], false);
     assert_eq!(json["is_encrypted"], false);
 
-    let pushes = captured.lock().unwrap();
-    assert_eq!(pushes.concat(), PLAINTEXT);
+    {
+        let pushes = captured.lock().unwrap();
+        assert_eq!(pushes.concat(), PLAINTEXT);
+    }
 
     let id = json["id"].as_str().unwrap().to_string();
     let record = db_record(&state, &id).await;
@@ -463,14 +468,16 @@ async fn tus_protected_roundtrip_spools_then_encrypts() {
     assert_eq!(json["protected"], true);
     assert_eq!(json["is_encrypted"], true);
 
-    let pushes = captured.lock().unwrap();
-    assert_eq!(pushes.len(), 1);
-    let stored: Vec<u8> = pushes.concat();
-    assert_eq!(&stored[..4], b"JBC1");
-    assert!(
-        !stored.windows(PLAINTEXT.len()).any(|w| w == PLAINTEXT),
-        "plaintext must not reach juicehost"
-    );
+    {
+        let pushes = captured.lock().unwrap();
+        assert_eq!(pushes.len(), 1);
+        let stored: Vec<u8> = pushes.concat();
+        assert_eq!(&stored[..4], b"JBC1");
+        assert!(
+            !stored.windows(PLAINTEXT.len()).any(|w| w == PLAINTEXT),
+            "plaintext must not reach juicehost"
+        );
+    }
 
     let id = json["id"].as_str().unwrap().to_string();
     let record = db_record(&state, &id).await;
@@ -644,7 +651,7 @@ async fn fetch_with_password_stores_ciphertext_only() {
 
     let pushes = captured.lock().unwrap();
     let stored: Vec<u8> = pushes.concat();
-    assert!(!stored.is_empty());
+    assert_ne!(stored, [] as [u8; 0]);
     assert_eq!(&stored[..4], b"JBC1");
     assert!(
         !stored
@@ -1031,7 +1038,7 @@ async fn report_password_enables_admin_preview() {
     assert_eq!(resp.status(), StatusCode::SEE_OTHER);
 
     let reports = state
-        .db_call("list_reports", move |db| juiceback::db::list_reports(db))
+        .db_call("list_reports", juiceback::db::list_reports)
         .await
         .unwrap();
     assert_eq!(reports.len(), 1);
@@ -1236,7 +1243,7 @@ async fn gateway_params_and_unlock_release_working_dek() {
     let (status, params) = get_gateway_params(&app, &id).await;
     assert_eq!(status, StatusCode::OK, "{params}");
     assert_eq!(params["key_version"], "1");
-    assert!(!params["salt"].as_str().unwrap_or_default().is_empty());
+    assert_ne!(params["salt"].as_str().unwrap_or_default(), "");
     assert_eq!(params["chunk_shift"], 16);
     assert_eq!(params["plain_len"], PLAINTEXT.len() as u64);
     assert!(
@@ -1261,7 +1268,7 @@ async fn gateway_params_and_unlock_release_working_dek() {
         Some("no-store")
     );
     let dek_b64 = json["dek"].as_str().unwrap().to_string();
-    assert!(!dek_b64.is_empty());
+    assert_ne!(dek_b64, "");
     assert!(!json.to_string().contains(PASSWORD));
 
     use base64::Engine as _;
@@ -1293,8 +1300,7 @@ async fn gateway_params_and_unlock_release_working_dek() {
 async fn seed_legacy(state: &Arc<AppState>, captured: Arc<Mutex<Vec<Vec<u8>>>>) -> String {
     let key = juiceback::crypto_file::FileKey::from_hex(TEST_KEY_HEX).unwrap();
     let stored =
-        juiceback::crypto_file::encrypt_reader(&key, PLAINTEXT.len() as u64, &PLAINTEXT[..])
-            .unwrap();
+        juiceback::crypto_file::encrypt_reader(&key, PLAINTEXT.len() as u64, PLAINTEXT).unwrap();
     captured.lock().unwrap().push(stored.clone());
     let hash = juiceback::auth::hash_password(PASSWORD).unwrap();
     let id = "legacy01".to_string();

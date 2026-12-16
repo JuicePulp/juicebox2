@@ -145,7 +145,7 @@ pub fn encrypted_client_ip(
     headers: &HeaderMap,
     addr: SocketAddr,
 ) -> Option<String> {
-    let raw_ip = crate::utils::client_ip(&headers, addr.ip(), state).to_string();
+    let raw_ip = crate::utils::client_ip(headers, addr.ip(), state).to_string();
     crate::utils::encrypt_ip(&raw_ip, &state.config.ip_encryption_key)
 }
 

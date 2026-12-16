@@ -28,8 +28,8 @@ const MAX_HIT_BATCH: usize = 1_000;
 const MAX_HIT_COUNT: u64 = 10_000;
 
 fn validate_hit(body: &HitRequest) -> Result<db::HitKind, AppError> {
-    let kind =
-        db::HitKind::from_str(&body.kind).ok_or(AppError::BadRequest("unknown hit kind".into()))?;
+    let kind = db::HitKind::from_name(&body.kind)
+        .ok_or(AppError::BadRequest("unknown hit kind".into()))?;
     if body.file_id.is_empty() || body.file_id.len() > 64 || body.ip.is_empty() {
         return Err(AppError::BadRequest("invalid hit payload".into()));
     }

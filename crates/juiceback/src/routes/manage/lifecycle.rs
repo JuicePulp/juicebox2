@@ -48,12 +48,11 @@ pub async fn delete_files_everywhere(
     let sem = Arc::new(Semaphore::new(DELETE_PARALLELISM));
     let mut pending = FuturesUnordered::new();
     for record in records {
-        let permit = match Arc::clone(&sem).acquire_owned().await {
-            Ok(permit) => permit,
-            Err(_) => {
-                tracing::error!("{reason}: semaphore closed, aborting deletion loop");
-                break;
-            }
+        let permit = if let Ok(permit) = Arc::clone(&sem).acquire_owned().await {
+            permit
+        } else {
+            tracing::error!("{reason}: semaphore closed, aborting deletion loop");
+            break;
         };
         let state = Arc::clone(state);
         let id = record.id.clone();

@@ -32,7 +32,7 @@ pub(crate) fn required_file_capability(
     let has_api_key = headers
         .get(juiceproto::headers::HOST_API_KEY)
         .and_then(|v| v.to_str().ok())
-        .is_some_and(|provided| api_key_valid(provided));
+        .is_some_and(api_key_valid);
     if api_key_configured && has_api_key {
         return Ok(None);
     }

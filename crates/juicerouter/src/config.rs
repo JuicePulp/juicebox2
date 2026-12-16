@@ -2,7 +2,7 @@ use std::{collections::HashMap, path::Path};
 
 use serde::Deserialize;
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Default)]
 pub struct Config {
     #[serde(default)]
     pub server: ServerSettings,
@@ -12,17 +12,6 @@ pub struct Config {
     pub regions: RegionSettings,
     #[serde(default)]
     pub geo: GeoSettings,
-}
-
-impl Default for Config {
-    fn default() -> Self {
-        Self {
-            server: ServerSettings::default(),
-            router: RouterSettings::default(),
-            regions: RegionSettings::default(),
-            geo: GeoSettings::default(),
-        }
-    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
