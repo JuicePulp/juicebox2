@@ -1,9 +1,9 @@
 import { JuiceboxUploadConfig } from "../upload/upload-config.js"
-const { UPLOAD_URL } = JuiceboxUploadConfig;;
+const { UPLOAD_URL } = JuiceboxUploadConfig;
 import { JuiceboxSounds } from "./sounds.js"
-const { playSound } = JuiceboxSounds;;
+const { playSound } = JuiceboxSounds;
 import { JuiceboxApi } from "../core/api.js"
-const { apiPairDevices, apiPairDevice, apiPairGenerate } = JuiceboxApi;;
+const { apiPairDevices, apiPairDevice, apiPairGenerate } = JuiceboxApi;
 let countdownInterval = null;
 let pollInterval = null;
 export function initPairModal() {

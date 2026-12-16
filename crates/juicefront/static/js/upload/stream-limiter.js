@@ -1,5 +1,5 @@
 import { JuiceboxUploadConfig } from "./upload-config.js"
-const { PARALLEL_STREAMS } = JuiceboxUploadConfig;;
+const { PARALLEL_STREAMS } = JuiceboxUploadConfig;
 let inUse = 0;
 export function tryAcquireStream() {
   if (inUse >= PARALLEL_STREAMS)

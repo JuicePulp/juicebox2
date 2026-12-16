@@ -1,13 +1,13 @@
 import { JuiceboxUtil } from "../core/util.js"
-const { announce } = JuiceboxUtil;;
+const { announce } = JuiceboxUtil;
 import { JuiceboxApi } from "../core/api.js"
-const { publicFile } = JuiceboxApi;;
+const { publicFile } = JuiceboxApi;
 import { JuiceboxI18n } from "../core/i18n.js"
-const { t } = JuiceboxI18n;;
+const { t } = JuiceboxI18n;
 import { JuiceboxSounds } from "./sounds.js"
-const { playSound } = JuiceboxSounds;;
+const { playSound } = JuiceboxSounds;
 import { JuiceboxUploadErrors } from "../upload/upload-errors.js"
-const { formatError } = JuiceboxUploadErrors;;
+const { formatError } = JuiceboxUploadErrors;
 
 var iconCache = null;
 var iconCounter = 0;

@@ -196,19 +196,19 @@
   color: inherit;
 }
 
-.rename-form {
+.rn-form {
   display: flex;
   flex-direction: column;
   flex: 1;
   overflow: hidden;
 }
 
-.rename-input {
+.rn-input {
   width: 100%;
   font-family: "General", "Unifont", monospace;
 }
 
-.rename-input-group {
+.rn-input-group {
   display: flex;
   align-items: center;
   background-color: var(--juice-800);
@@ -218,12 +218,12 @@
   transition: border-color 0.2s ease;
 }
 
-.rename-input-group:focus-within {
+.rn-input-group:focus-within {
   border-color: var(--orange-500);
   box-shadow: 0 0 0 3px rgba(249, 115, 22, 0.1);
 }
 
-.rename-input-prefix {
+.rn-input-prefix {
   display: flex;
   align-items: center;
   padding: 0.75rem 0 0.75rem 0.75rem;
@@ -235,7 +235,7 @@
   flex-shrink: 0;
 }
 
-.rename-input-group .rename-input {
+.rn-input-group .rn-input {
   border: none;
   background: transparent;
   border-radius: 0;
@@ -243,19 +243,19 @@
   box-shadow: none;
 }
 
-.rename-input-group .rename-input:focus {
+.rn-input-group .rn-input:focus {
   outline: none;
   border-color: transparent;
   box-shadow: none;
 }
 
-.rename-error {
+.rn-error {
   color: var(--red-500, #ef4444);
   font-size: 0.8rem;
   margin-top: 0.25rem;
 }
 
-.rename-actions {
+.rn-actions {
   display: flex;
   gap: 0.5rem;
   justify-content: flex-end;

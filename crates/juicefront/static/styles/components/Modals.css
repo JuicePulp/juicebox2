@@ -15,9 +15,6 @@
   }
 
 
-.mdl-alias {
-    display: none;
-}
   .chord-indicator[hidden] {
     display: flex;
     opacity: 0;

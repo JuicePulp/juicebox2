@@ -1,15 +1,15 @@
 import { JuiceboxUploadConfig } from "./upload-config.js"
-const { UPLOAD_URL, DIRECT_RESERVE_URL, DIRECT_COMPLETE_URL } = JuiceboxUploadConfig;;
+const { UPLOAD_URL, DIRECT_RESERVE_URL, DIRECT_COMPLETE_URL } = JuiceboxUploadConfig;
 import { JuiceboxCompress } from "./compress.js"
-const { compressFile } = JuiceboxCompress;;
+const { compressFile } = JuiceboxCompress;
 import { JuiceboxApi } from "../core/api.js"
-const { publicFileInfo } = JuiceboxApi;;
+const { publicFileInfo } = JuiceboxApi;
 import { JuiceboxUploadErrors } from "./upload-errors.js"
-const { parseServerError, classifyFailure, ERROR_TEXT, E } = JuiceboxUploadErrors;;
+const { parseServerError, classifyFailure, ERROR_TEXT, E } = JuiceboxUploadErrors;
 import { JuiceboxCommon } from "./common.js"
-const { LiveProgress, uploadFailure } = JuiceboxCommon;;
+const { LiveProgress, uploadFailure } = JuiceboxCommon;
 import { JuiceboxHttp } from "./http.js"
-const { ensureUploadSession, fetchWithTimeout, reserveQuickLink, waitForReservedFile, xhrSendBytes, directPartHealth } = JuiceboxHttp;;
+const { ensureUploadSession, fetchWithTimeout, reserveQuickLink, waitForReservedFile, xhrSendBytes, directPartHealth } = JuiceboxHttp;
 
 function startDirectUpload(item, file, controls) {
   const { update } = controls;

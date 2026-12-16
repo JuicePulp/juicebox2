@@ -1,5 +1,5 @@
 import { JuiceboxUtil } from "../core/util.js"
-const { isTerminal } = JuiceboxUtil;;
+const { isTerminal } = JuiceboxUtil;
 
 const DB_NAME = "juicebox_upload_queue";
 const DB_VERSION = 1;

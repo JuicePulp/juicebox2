@@ -1,16 +1,16 @@
 import { JuiceboxEngine } from "./engine.js";
 import { JuiceboxUploadConfig } from "./upload-config.js"
-const { UPLOAD_URL, readUploadMode, uploadMethodFor, lastUploadBps } = JuiceboxUploadConfig;;
+const { UPLOAD_URL, readUploadMode, uploadMethodFor, lastUploadBps } = JuiceboxUploadConfig;
 import { JuiceboxTus } from "./tus.js"
-const { deleteTus, uniqueTusIds } = JuiceboxTus;;
+const { deleteTus, uniqueTusIds } = JuiceboxTus;
 import { JuiceboxUploadStorage } from "./upload-storage.js"
-const { upsertLocalFile } = JuiceboxUploadStorage;;
+const { upsertLocalFile } = JuiceboxUploadStorage;
 import { JuiceboxUploadStore } from "./upload-store.js"
-const { loadQueueItems, queueItem, queueItemNow, removeQueueItem, flushQueue } = JuiceboxUploadStore;;
+const { loadQueueItems, queueItem, queueItemNow, removeQueueItem, flushQueue } = JuiceboxUploadStore;
 import { JuiceboxUtil } from "../core/util.js"
-const { announce, isTerminal } = JuiceboxUtil;;
+const { announce, isTerminal } = JuiceboxUtil;
 import { JuiceboxUploadErrors } from "./upload-errors.js"
-const { E } = JuiceboxUploadErrors;;
+const { E } = JuiceboxUploadErrors;
 const listeners = new Set;
 let items = [];
 const persistedIds = new Set;

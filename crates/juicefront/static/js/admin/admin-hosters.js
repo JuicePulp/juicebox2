@@ -1,5 +1,5 @@
 import { JuiceboxUtil } from "../core/util.js"
-const { esc } = JuiceboxUtil;;
+const { esc } = JuiceboxUtil;
     var PAGE = 50;
     var allHosters = [];
     var displayedCount = 0;

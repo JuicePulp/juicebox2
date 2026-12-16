@@ -165,7 +165,7 @@ impl LocalBackend {
         cutoff: SystemTime,
     ) -> Result<CleanupStats, std::io::Error> {
         let mut entries = tokio::fs::read_dir(&self.files_dir).await?;
-        let mut files: Vec<StoredFile> = Vec::new();
+        let mut raw_files: Vec<(String, PathBuf, u64, SystemTime)> = Vec::new();
         let mut live_temps: Vec<Sidecar> = Vec::new();
         let mut reserves: Vec<Sidecar> = Vec::new();
         let mut capabilities: HashMap<String, (PathBuf, SystemTime)> = HashMap::new();
@@ -216,6 +216,13 @@ impl LocalBackend {
             if !valid_component(&id) {
                 continue;
             }
+            raw_files.push((id, path, meta.len(), mtime));
+        }
+
+        // Resolve capabilities only after every sidecar has been seen; reading
+        // directory entries in a single pass made grouping depend on order.
+        let mut files: Vec<StoredFile> = Vec::with_capacity(raw_files.len());
+        for (id, path, size, mtime) in raw_files {
             let capability = match capabilities.get(&id) {
                 Some((cap_path, _)) => tokio::fs::read_to_string(cap_path)
                     .await
@@ -227,7 +234,7 @@ impl LocalBackend {
             files.push(StoredFile {
                 id,
                 path,
-                size: meta.len(),
+                size,
                 mtime,
                 capability,
             });

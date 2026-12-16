@@ -1,7 +1,7 @@
 import { JuiceboxUploadStorage } from "../upload/upload-storage.js"
-const { readStoredFiles } = JuiceboxUploadStorage;;
+const { readStoredFiles } = JuiceboxUploadStorage;
 import { upsertLocalFile } from "../upload/upload-storage.js"
-export { upsertLocalFile };;
+export { upsertLocalFile };
 const STORAGE_KEY = "juicebox_uploads";
 const listeners = new Set;
 

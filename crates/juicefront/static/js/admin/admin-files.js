@@ -1,7 +1,7 @@
 import { JuiceboxUtil } from "../core/util.js"
-const { formatSize, esc, safeUrl } = JuiceboxUtil;;
+const { formatSize, esc, safeUrl } = JuiceboxUtil;
 import { JuiceboxApi } from "../core/api.js"
-const { publicFileInfo } = JuiceboxApi;;
+const { publicFileInfo } = JuiceboxApi;
 
     var PAGE = 200;
     var allFiles = [];

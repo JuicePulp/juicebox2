@@ -88,11 +88,12 @@ pub(crate) async fn resolve_capacity_host(
     requested: Option<&str>,
     size_bytes: u64,
     ttl_hours: Option<f64>,
-) -> Result<String, AppError> {
-    if let Some(host) = requested.map(str::trim).filter(|host| !host.is_empty())
+) -> Result<Option<String>, AppError> {
+    let requested = requested.map(str::trim).filter(|host| !host.is_empty());
+    if let Some(host) = requested
         && host_fits(state, host, size_bytes, ttl_hours).await
     {
-        return Ok(host.to_owned());
+        return Ok(Some(host.to_owned()));
     }
 
     let mut router_bases: Vec<String> = Vec::new();
@@ -143,10 +144,15 @@ pub(crate) async fn resolve_capacity_host(
                 check_storage_host(target, state.config.allow_private_fetch).await
             && host_fits(state, &checked, size_bytes, ttl_hours).await
         {
-            return Ok(checked);
+            return Ok(Some(checked));
         }
     }
 
+    // No host was selected and the router offered no alternative; keep the
+    // legacy default-host behavior instead of rejecting the upload.
+    if requested.is_none() {
+        return Ok(None);
+    }
     Err(AppError::InsufficientStorage(
         "no storage host has room for this upload; try again later".into(),
     ))

@@ -1,5 +1,5 @@
 import { JuiceboxUtil } from "../core/util.js"
-const { esc } = JuiceboxUtil;;
+const { esc } = JuiceboxUtil;
     async function init() {
         const statusEl = document.getElementById("admin-status");
         if (!statusEl) return;

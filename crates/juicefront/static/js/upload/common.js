@@ -1,5 +1,5 @@
 import { JuiceboxUploadErrors } from "./upload-errors.js"
-const { classifyFailure } = JuiceboxUploadErrors;;
+const { classifyFailure } = JuiceboxUploadErrors;
 
 export function extractServerId(url) {
   const m = url.match(/\/f\/([A-Za-z0-9_-]+)/);

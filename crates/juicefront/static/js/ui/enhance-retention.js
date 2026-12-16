@@ -1,13 +1,13 @@
 import { JuiceboxUploadConfig } from "../upload/upload-config.js"
-const { readAllowedTtlHours, readDefaultTtlHours } = JuiceboxUploadConfig;;
+const { readAllowedTtlHours, readDefaultTtlHours } = JuiceboxUploadConfig;
 import { JuiceboxI18n } from "../core/i18n.js"
-const { ttlLabel } = JuiceboxI18n;;
+const { ttlLabel } = JuiceboxI18n;
 import { JuiceboxSounds } from "./sounds.js"
-const { playSound } = JuiceboxSounds;;
-const { soundEnabled } = JuiceboxSounds;;
+const { playSound } = JuiceboxSounds;
+const { soundEnabled } = JuiceboxSounds;
 import { play } from "../vendor/cuelume/index.js";
 import { JuiceboxHaptics } from "./haptics.js"
-const { haptic } = JuiceboxHaptics;;
+const { haptic } = JuiceboxHaptics;
 
 function scrubTick(direction) {
   if (!soundEnabled()) return;

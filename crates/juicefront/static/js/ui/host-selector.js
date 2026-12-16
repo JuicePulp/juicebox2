@@ -1,5 +1,5 @@
 import { JuiceboxUtil } from "../core/util.js"
-const { readCookie, writeCookie } = JuiceboxUtil;;
+const { readCookie, writeCookie } = JuiceboxUtil;
 const PING_TIMEOUT_MS = 6000;
 const PING_ROUNDS = 3;
 const PING_MAX_CONSECUTIVE_FAILURES = 2;

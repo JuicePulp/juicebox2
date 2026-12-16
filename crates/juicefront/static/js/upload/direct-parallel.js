@@ -1,19 +1,19 @@
 import { JuiceboxUploadConfig } from "./upload-config.js"
-const { DIRECT_PART_TARGET, DIRECT_MAX_PART_BYTES, DIRECT_MAX_PARTS, DIRECT_PARALLEL_RESERVE_URL, DIRECT_PARALLEL_COMPLETE_URL, DIRECT_COMPLETE_TIMEOUT_MS, PARALLEL_STREAMS, INITIAL_WORKERS, TUNER_INTERVAL_MS } = JuiceboxUploadConfig;;
+const { DIRECT_PART_TARGET, DIRECT_MAX_PART_BYTES, DIRECT_MAX_PARTS, DIRECT_PARALLEL_RESERVE_URL, DIRECT_PARALLEL_COMPLETE_URL, DIRECT_COMPLETE_TIMEOUT_MS, PARALLEL_STREAMS, INITIAL_WORKERS, TUNER_INTERVAL_MS } = JuiceboxUploadConfig;
 import { JuiceboxUploadTweaks } from "./upload-tweaks.js"
-const { tweakEngineEnabled } = JuiceboxUploadTweaks;;
+const { tweakEngineEnabled } = JuiceboxUploadTweaks;
 import { JuiceboxUtil } from "../core/util.js"
-const { announce } = JuiceboxUtil;;
+const { announce } = JuiceboxUtil;
 import { JuiceboxApi } from "../core/api.js"
-const { publicFileInfo } = JuiceboxApi;;
+const { publicFileInfo } = JuiceboxApi;
 import { JuiceboxUploadErrors } from "./upload-errors.js"
-const { parseServerError, classifyFailure, E } = JuiceboxUploadErrors;;
+const { parseServerError, classifyFailure, E } = JuiceboxUploadErrors;
 import { JuiceboxCommon } from "./common.js"
-const { LiveProgress, uploadFailure } = JuiceboxCommon;;
+const { LiveProgress, uploadFailure } = JuiceboxCommon;
 import { JuiceboxHttp } from "./http.js"
-const { ensureUploadSession, fetchWithTimeout, xhrSendBytes, directPartHealth } = JuiceboxHttp;;
+const { ensureUploadSession, fetchWithTimeout, xhrSendBytes, directPartHealth } = JuiceboxHttp;
 import { JuiceboxTusParts } from "./tus-parts.js"
-const { startTusUpload } = JuiceboxTusParts;;
+const { startTusUpload } = JuiceboxTusParts;
 
 /** Splits the file into server-assigned parts sent by a growing and shrinking pool; a 413/422 falls back to TUS. Returns `{ abort }`. */
 function startDirectParallelUpload(item, file, controls) {

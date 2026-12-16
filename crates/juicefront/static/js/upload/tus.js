@@ -1,5 +1,5 @@
 import { JuiceboxApi } from "../core/api.js"
-const { tusSession } = JuiceboxApi;;
+const { tusSession } = JuiceboxApi;
 /** Every distinct TUS id an item references, including one being added now. */
 export function uniqueTusIds(item, extra = []) {
   if (!item) return [];
