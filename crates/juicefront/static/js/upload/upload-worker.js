@@ -160,6 +160,9 @@ function handleEnqueue(msg, _port) {
   try {
     entry.handle = JuiceboxEngine.start(item, msg.file, {
       update: upsert,
+      onHandle: (handle) => {
+        entry.handle = handle;
+      },
       onTusCreate: (tusId, info) => {
         if (!entry.tusIds.includes(tusId))
           entry.tusIds.push(tusId);

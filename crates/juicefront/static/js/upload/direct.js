@@ -10,6 +10,8 @@ import { JuiceboxCommon } from "./common.js"
 const { LiveProgress, uploadFailure } = JuiceboxCommon;
 import { JuiceboxHttp } from "./http.js"
 const { ensureUploadSession, fetchWithTimeout, reserveQuickLink, waitForReservedFile, xhrSendBytes, directPartHealth } = JuiceboxHttp;
+import { JuiceboxTusParts } from "./tus-parts.js"
+const { fallbackToTus } = JuiceboxTusParts;
 
 function startDirectUpload(item, file, controls) {
   const { update } = controls;
@@ -218,6 +220,7 @@ function startDirectTicketUpload(item, file, controls) {
   const runState = { cancelled: false };
   const safe = !!item.safeUpload;
   const xhrRef = { current: null };
+  let sentBytes = 0;
   const run = (async () => {
     await ensureUploadSession();
     const attempt = async (isRetry) => {
@@ -275,8 +278,15 @@ function startDirectTicketUpload(item, file, controls) {
         update({ id: item.id, errorCode: failure.errorCode, errorMessage: failure.errorMessage, state: "error" });
         return;
       }
-      if (shareUrl)
-        update({ id: item.id, reserveUrl: shareUrl, reserveRawUrl: shareRawUrl, reserveDownloadUrl: shareDownloadUrl, serverId: fileId });
+      update({
+        id: item.id,
+        reserveCleanupId: fileId,
+        reserveCleanupToken: reserve.delete_token || "",
+        reserveUrl: shareUrl || "",
+        reserveRawUrl: shareRawUrl,
+        reserveDownloadUrl: shareDownloadUrl,
+        serverId: fileId
+      });
       update({ id: item.id, state: "uploading", progress: 0 });
       const progress = new LiveProgress((pct) => {
         update({ id: item.id, progress: Math.min(pct, 99.4) });
@@ -286,7 +296,10 @@ function startDirectTicketUpload(item, file, controls) {
       const maxUploadTries = safe ? 3 : 1;
       for (let uploadTry = 0; uploadTry < maxUploadTries; uploadTry++) {
         try {
-          uploadStatus = await xhrSendBytes(uploadUrl, file, ticket, (loaded) => progress.set(loaded), runState, xhrRef);
+          uploadStatus = await xhrSendBytes(uploadUrl, file, ticket, (loaded) => {
+            sentBytes = Math.max(sentBytes, loaded);
+            progress.set(loaded);
+          }, runState, xhrRef);
           if (!safe || uploadStatus.ok)
             break;
           const retryableStatus = uploadStatus.status === 408 || uploadStatus.status >= 500;
@@ -305,6 +318,8 @@ function startDirectTicketUpload(item, file, controls) {
           if (uploadTry === maxUploadTries - 1) {
             progress.destroy();
             const failure = uploadFailure("direct-ticket-upload", item, err);
+            if (sentBytes === 0 && fallbackToTus(item, file, controls))
+              return;
             update({ id: item.id, ...failure, state: "error" });
             return;
           }
@@ -344,6 +359,8 @@ function startDirectTicketUpload(item, file, controls) {
         });
         code = failure.errorCode;
         msg = failure.errorMessage;
+        if (sentBytes === 0 && fallbackToTus(item, file, controls, { status: uploadStatus?.status }))
+          return;
         update({ id: item.id, errorCode: code, errorMessage: msg, state: "error" });
         return;
       }
@@ -419,6 +436,8 @@ function startDirectTicketUpload(item, file, controls) {
     await attempt(false);
   })().catch((err) => {
     const failure = uploadFailure("direct-ticket", item, err);
+    if (!runState.cancelled && sentBytes === 0 && fallbackToTus(item, file, controls))
+      return;
     update({
       id: item.id,
       state: runState.cancelled ? "cancelled" : "error",

@@ -2,7 +2,7 @@
 export const UPLOAD_URL = "";
 const FALLBACK_MAX_FILE_SIZE = 524288000;
 const FALLBACK_TTLS = [1, 6, 12, 24, 72, 168, 336, 720];
-function readMaxFileSizeMap() {
+export function readMaxFileSizeMap() {
   if (typeof document === "undefined")
     return {};
   const el = document.getElementById("server-config");
@@ -23,6 +23,28 @@ function readMaxFileSizeMap() {
   } catch {
     return {};
   }
+}
+/**
+ * Combine two per-retention cap maps, keeping the stricter value for each TTL.
+ * A storage host may be older and advertise no per-TTL map; that must never
+ * loosen the backend's authoritative limits.
+ */
+export function mergeMaxFileSizeMaps(base, incoming) {
+  const out = {};
+  for (const source of [base, incoming]) {
+    if (!source || typeof source !== "object" || Array.isArray(source))
+      continue;
+    for (const [key, value] of Object.entries(source)) {
+      const hours = Number(key);
+      const size = Number(value);
+      if (!Number.isFinite(hours) || !Number.isFinite(size) || size <= 0)
+        continue;
+      const normalized = String(hours);
+      const current = out[normalized];
+      out[normalized] = Number.isFinite(current) && current > 0 ? Math.min(current, size) : size;
+    }
+  }
+  return out;
 }
 /** Server cap in bytes for a retention choice; falls back to the global cap. */
 export function readMaxFileSize(ttlHours) {
@@ -222,9 +244,16 @@ export const STREAM_MIN_CHUNK = 1024 * 1024;
 export const STREAM_MAX_CHUNK = 16 * 1024 * 1024;
 export const STREAM_TARGET_SECS = 8;
 export const STREAM_PREFER_MAX_BPS = 25 * 1024 * 1024;
-export const DIRECT_PART_TARGET = 32 * 1024 * 1024;
+export const DIRECT_PART_TARGET = 8 * 1024 * 1024;
 export const DIRECT_MAX_PART_BYTES = 96 * 1024 * 1024;
 export const DIRECT_MAX_PARTS = 128;
+/** Keep each part well below Cloudflare's 125 s proxied-request timeout. */
+export const DIRECT_PART_TIMEOUT_MS = 100 * 1000;
+/** Three 8 MiB parts in flight stays under the edge's timeout on slow links. */
+export const DIRECT_MAX_WORKERS = 3;
+/** A part's projected lifetime must stay below these when tuning concurrency. */
+export const DIRECT_PART_SOFT_SECS = 70;
+export const DIRECT_PART_HARD_SECS = 90;
 export const TEXT_LIKE_RE = /\.(txt|json|csv|tsv|xml|html|css|js|ts|jsx|tsx|md|yaml|yml|toml|ini|conf|sh|bash|zsh|fish|py|rb|pl|php|java|c|h|cpp|hpp|rs|go|swift|kt|sql|log|diff|patch|srt|vtt|sub|cfg|env|gitignore|dockerignore|editorconfig|prettierrc|eslintrc|babelrc|Makefile|CMakeLists|Gemfile|Podfile|Dockerfile|svg|wasm|epub|tex|rst|graphql|proto)$/i;
 const TEXT_MIME_RE = /^text\/|application\/(json|xml|javascript|x-yaml|yaml|svg\+xml|wasm)/i;
 export function gzipEligible(filename, mimeType) {
@@ -239,6 +268,8 @@ export function isKnownCompressed(filename, mimeType) {
 /** Public API for JuiceboxUploadConfig. */
 export class JuiceboxUploadConfig {
   static readMaxFileSize = readMaxFileSize;
+  static readMaxFileSizeMap = readMaxFileSizeMap;
+  static mergeMaxFileSizeMaps = mergeMaxFileSizeMaps;
   static readAllowedTtlHours = readAllowedTtlHours;
   static readDefaultTtlHours = readDefaultTtlHours;
   static setUploadModeHint = setUploadModeHint;
@@ -290,5 +321,9 @@ export class JuiceboxUploadConfig {
   static DIRECT_PART_TARGET = DIRECT_PART_TARGET;
   static DIRECT_MAX_PART_BYTES = DIRECT_MAX_PART_BYTES;
   static DIRECT_MAX_PARTS = DIRECT_MAX_PARTS;
+  static DIRECT_PART_TIMEOUT_MS = DIRECT_PART_TIMEOUT_MS;
+  static DIRECT_MAX_WORKERS = DIRECT_MAX_WORKERS;
+  static DIRECT_PART_SOFT_SECS = DIRECT_PART_SOFT_SECS;
+  static DIRECT_PART_HARD_SECS = DIRECT_PART_HARD_SECS;
   static TEXT_LIKE_RE = TEXT_LIKE_RE;
 }

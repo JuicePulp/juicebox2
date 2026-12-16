@@ -48,6 +48,7 @@ pub(crate) fn skips_session_db(path: &str) -> bool {
             | "/api/openapi.json"
             | "/api/announcement"
             | "/api/ban-status"
+            | "/api/fetch/services"
     ) || path.starts_with("/internal/")
         || path.starts_with("/api/admin/")
         || (path.starts_with("/file/") && path.ends_with("/info"))

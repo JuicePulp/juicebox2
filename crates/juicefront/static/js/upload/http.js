@@ -278,13 +278,15 @@ async function reserveQuickLink(item, signal) {
 }
 
 /** Raw octet-stream POST with a one-shot ticket; an idle watchdog aborts after 30 s without progress. */
-function xhrSendBytes(uploadUrl, blob, ticket, onBytes, runState, xhrRef) {
+function xhrSendBytes(uploadUrl, blob, ticket, onBytes, runState, xhrRef, timeoutMs = 0) {
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest;
     xhrRef.current = request;
     request.open("POST", uploadUrl, true);
     request.setRequestHeader("Authorization", `Bearer ${ticket}`);
     request.setRequestHeader("Content-Type", "application/octet-stream");
+    if (timeoutMs > 0)
+      request.timeout = timeoutMs;
     let idleTimer = null;
     const armIdle = () => {
       clearTimeout(idleTimer);
@@ -320,6 +322,12 @@ function xhrSendBytes(uploadUrl, blob, ticket, onBytes, runState, xhrRef) {
         reject(new Error("Upload cancelled"));
       else
         reject(new Error("Upload was interrupted before completion. Try again."));
+    };
+    request.ontimeout = () => {
+      clearIdle();
+      const error = new Error("This upload part took too long. Retrying at a lower speed.");
+      error.code = "PART_TIMEOUT";
+      reject(error);
     };
     armIdle();
     request.send(blob);

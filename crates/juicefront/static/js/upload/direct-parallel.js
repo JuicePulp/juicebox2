@@ -1,9 +1,7 @@
 import { JuiceboxUploadConfig } from "./upload-config.js"
-const { DIRECT_PART_TARGET, DIRECT_MAX_PART_BYTES, DIRECT_MAX_PARTS, DIRECT_PARALLEL_RESERVE_URL, DIRECT_PARALLEL_COMPLETE_URL, DIRECT_COMPLETE_TIMEOUT_MS, PARALLEL_STREAMS, INITIAL_WORKERS, TUNER_INTERVAL_MS } = JuiceboxUploadConfig;
+const { DIRECT_PART_TARGET, DIRECT_MAX_PART_BYTES, DIRECT_MAX_PARTS, DIRECT_PART_TIMEOUT_MS, DIRECT_MAX_WORKERS, DIRECT_PART_SOFT_SECS, DIRECT_PART_HARD_SECS, DIRECT_PARALLEL_RESERVE_URL, DIRECT_PARALLEL_COMPLETE_URL, DIRECT_COMPLETE_TIMEOUT_MS, TUNER_INTERVAL_MS, lastUploadBps, detectNetTier } = JuiceboxUploadConfig;
 import { JuiceboxUploadTweaks } from "./upload-tweaks.js"
 const { tweakEngineEnabled } = JuiceboxUploadTweaks;
-import { JuiceboxUtil } from "../core/util.js"
-const { announce } = JuiceboxUtil;
 import { JuiceboxApi } from "../core/api.js"
 const { publicFileInfo } = JuiceboxApi;
 import { JuiceboxUploadErrors } from "./upload-errors.js"
@@ -13,18 +11,21 @@ const { LiveProgress, uploadFailure } = JuiceboxCommon;
 import { JuiceboxHttp } from "./http.js"
 const { ensureUploadSession, fetchWithTimeout, xhrSendBytes, directPartHealth } = JuiceboxHttp;
 import { JuiceboxTusParts } from "./tus-parts.js"
-const { startTusUpload } = JuiceboxTusParts;
+const { fallbackToTus } = JuiceboxTusParts;
 
-/** Splits the file into server-assigned parts sent by a growing and shrinking pool; a 413/422 falls back to TUS. Returns `{ abort }`. */
+/** Splits the file into server-assigned parts sent by a growing and shrinking pool. Returns `{ abort }`. */
 function startDirectParallelUpload(item, file, controls) {
   const { update } = controls;
   const runState = { cancelled: false };
   const safe = !!item.safeUpload;
   const liveXhrs = new Set;
-  let fallback = null;
+  let uploadedBytes = 0;
   const run = (async () => {
     await ensureUploadSession();
-    const partTarget = Math.min(DIRECT_PART_TARGET, DIRECT_MAX_PART_BYTES);
+    const partTarget = Math.min(
+      DIRECT_MAX_PART_BYTES,
+      Math.max(DIRECT_PART_TARGET, Math.ceil(file.size / DIRECT_MAX_PARTS))
+    );
     const numParts = Math.max(2, Math.min(DIRECT_MAX_PARTS, Math.ceil(file.size / partTarget)));
     const reserveRes = await fetchWithTimeout(DIRECT_PARALLEL_RESERVE_URL, {
       method: "POST",
@@ -41,13 +42,10 @@ function startDirectParallelUpload(item, file, controls) {
     if (runState.cancelled)
       throw new Error("Upload cancelled");
     if (!reserveRes.ok) {
-      if (reserveRes.status === 413 || reserveRes.status === 422) {
-        try {
-          announce("Too many parts to split - switching to resumable upload");
-        } catch {}
-        fallback = startTusUpload(item, file, controls);
-        return;
-      }
+      // A 413/422 is not a split problem: the server rejected the file or the
+      // request. TUS enforces the same retention cap (and, on a custom host,
+      // the same edge request limit), so falling back would just hide the real
+      // error and leave the row stuck at 0%.
       let body = "";
       try { body = await reserveRes.text(); } catch {}
       let code;
@@ -99,8 +97,15 @@ function startDirectParallelUpload(item, file, controls) {
       update({ id: item.id, errorCode: failure.errorCode, errorMessage: failure.errorMessage, state: "error" });
       return;
     }
-    if (shareUrl)
-      update({ id: item.id, reserveUrl: shareUrl, reserveRawUrl: shareRawUrl, reserveDownloadUrl: shareDownloadUrl, serverId: fileId });
+    update({
+      id: item.id,
+      reserveCleanupId: fileId,
+      reserveCleanupToken: reserve.delete_token || "",
+      reserveUrl: shareUrl || "",
+      reserveRawUrl: shareRawUrl,
+      reserveDownloadUrl: shareDownloadUrl,
+      serverId: fileId
+    });
     update({ id: item.id, state: "uploading", progress: 0 });
     const loaded = new Array(parts.length).fill(0);
     let sentTotal = 0;
@@ -114,9 +119,22 @@ function startDirectParallelUpload(item, file, controls) {
       if (total > sentTotal) {
         windowBytes += total - sentTotal;
         sentTotal = total;
+        uploadedBytes = total;
       }
       progress.set(total);
     };
+    const maxWorkers = Math.min(parts.length, DIRECT_MAX_WORKERS);
+    const fixedDefaults = !tweakEngineEnabled();
+    const knownBps = lastUploadBps();
+    const fallbackBps = detectNetTier() === "cellular" ? 256 * 1024 : 512 * 1024;
+    const estimatedBps = knownBps > 0 ? knownBps : fallbackBps;
+    let initialWorkers = 1;
+    for (let n = 1; n <= maxWorkers; n++) {
+      if (step / (estimatedBps / n) <= DIRECT_PART_SOFT_SECS)
+        initialWorkers = n;
+    }
+    let workerCap = fixedDefaults ? maxWorkers : Math.min(maxWorkers, initialWorkers);
+    let slowMode = false;
     const putPart = async (index) => {
       const p = parts[index];
       const blob = file.slice(index * step, Math.min((index + 1) * step, file.size));
@@ -130,7 +148,7 @@ function startDirectParallelUpload(item, file, controls) {
           const st = await xhrSendBytes(p.upload_url, blob, p.ticket, (n) => {
             loaded[index] = n;
             report();
-          }, runState, xhrRef);
+          }, runState, xhrRef, DIRECT_PART_TIMEOUT_MS);
           if (st.ok || (safe && st.status === 409)) {
             loaded[index] = p.part_size;
             report();
@@ -140,6 +158,10 @@ function startDirectParallelUpload(item, file, controls) {
         } catch (err) {
           if (runState.cancelled)
             throw err;
+          if (err?.code === "PART_TIMEOUT") {
+            slowMode = true;
+            workerCap = 1;
+          }
           const health = safe ? await directPartHealth(p.upload_url, p.part_id, p.part_size) : null;
           if (health) {
             loaded[index] = p.part_size;
@@ -154,9 +176,6 @@ function startDirectParallelUpload(item, file, controls) {
         }
       }
     };
-    const maxWorkers = Math.min(parts.length, PARALLEL_STREAMS);
-    const fixedDefaults = !tweakEngineEnabled();
-    let workerCap = fixedDefaults ? maxWorkers : Math.max(1, Math.min(maxWorkers, INITIAL_WORKERS));
     let next = 0;
     let activeWorkers = 0;
     let failure = null;
@@ -209,16 +228,22 @@ function startDirectParallelUpload(item, file, controls) {
       const rate = windowBytes * 1000 / TUNER_INTERVAL_MS;
       windowBytes = 0;
       rateEwma = rateEwma ? rateEwma * 0.6 + rate * 0.4 : rate;
-      if (fixedDefaults || failure || runState.cancelled) {
+      const previousBest = bestRate;
+      const healthyRate = previousBest === 0 || rateEwma >= previousBest * 0.95;
+      if (rateEwma > bestRate)
+        bestRate = rateEwma;
+      const perWorkerEta = activeWorkers > 0 && rateEwma > 0
+        ? step / (rateEwma / activeWorkers)
+        : Infinity;
+      if (fixedDefaults || failure || runState.cancelled || slowMode) {
         emitDbg();
         return;
       }
-      if (workerCap < maxWorkers && next < parts.length && rateEwma > 0) {
-        if (rateEwma >= bestRate * 0.95) {
-          bestRate = Math.max(bestRate, rateEwma);
+      if (rateEwma > 0) {
+        if (workerCap < maxWorkers && next < parts.length && healthyRate && perWorkerEta <= DIRECT_PART_SOFT_SECS) {
           workerCap += 1;
           spawnWorker();
-        } else if (workerCap > 1 && rateEwma < bestRate * 0.7) {
+        } else if (workerCap > 1 && (rateEwma < previousBest * 0.7 || perWorkerEta > DIRECT_PART_HARD_SECS)) {
           workerCap -= 1;
         }
       }
@@ -318,6 +343,8 @@ function startDirectParallelUpload(item, file, controls) {
     });
   })().catch((err) => {
     const failure = uploadFailure("direct-parallel", item, err);
+    if (!runState.cancelled && uploadedBytes === 0 && fallbackToTus(item, file, controls))
+      return;
     update({
       id: item.id,
       state: runState.cancelled ? "cancelled" : "error",
@@ -333,7 +360,6 @@ function startDirectParallelUpload(item, file, controls) {
           r.current?.abort();
         } catch {}
       });
-      fallback?.abort();
     }
   };
 }

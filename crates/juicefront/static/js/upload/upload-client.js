@@ -502,6 +502,9 @@ function startLocal(item, input) {
   localItems.set(item.id, { ...item });
   const handle = JuiceboxEngine.start(item, input.file, {
     update: localUpsert,
+    onHandle: (next) => {
+      localHandles.set(item.id, next);
+    },
     onTusCreate: (tusId, info) => trackTusCreate(item.id, tusId, info),
     onTusDelete: (tusId) => {
       deleteTus(UPLOAD_URL, tusId);
