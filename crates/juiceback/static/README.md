@@ -9,7 +9,7 @@
 #   import { bind, play, setEnabled, setVolume, setTheme } from "cuelume";
 #   window.Cuelume = { bind, play, setEnabled, setVolume, setTheme };
 # (install the pinned cuelume version in a scratch dir first:
-#  `bun add cuelume@<version>` — check the vendored copy's package.json)
+#  `bun add cuelume@<version>`; check the vendored copy's package.json)
 # Shim content:
 #   import { bind, play, setEnabled, setVolume, setTheme } from "cuelume";
 #   window.Cuelume = { bind, play, setEnabled, setVolume, setTheme };

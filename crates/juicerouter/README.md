@@ -4,12 +4,12 @@ Node registry, health probes and routing policy for Juicebox.
 
 `juicerouter` answers two questions:
 
-1. **Where does this upload go?** — `GET /upload-target` returns the best
-   writable storage node for the caller (Cloudflare country → region, then
+1. **Where does this upload go?** `GET /upload-target` returns the best
+   writable storage node for the caller (Cloudflare country to region, then
    colo, then default, then any healthy storage node). The canonical
    `home_url` is never returned: it serves previews and downloads, but new
    files always land on a storage node.
-2. **Where does this file live?** — `GET /v|f|d|e/{path}` resolves the ID
+2. **Where does this file live?** `GET /v|f|d|e/{path}` resolves the ID
    through juiceback and returns a `302` to the node that stores it (or to
    the R2 URL for hot-tier files), `404` when the file does not exist, and
    `425 Too Early` while an upload is still in progress.
@@ -23,7 +23,7 @@ proxies (`local_mode = "proxy"`).
 
 | Endpoint | Purpose |
 | --- | --- |
-| `GET /health` | `{status, healthy, nodes[]}` — probe state per node |
+| `GET /health` | `{status, healthy, nodes[]}`; probe state per node |
 | `GET /hosts` | Node list with region, URL and health |
 | `GET /route/{id}?route=v&path=v/{id}.mp4` | Routing decision as JSON (debug) |
 | `GET /upload-target?region=us1&size=6442450944&ttl_hours=24` | Best writable node for an upload, optionally capacity- and TTL-aware |
@@ -74,9 +74,9 @@ JUICEROUTER_API_KEY=...   # or JUICEHOST_API_KEY
 
 `local_mode`:
 
-- `redirect` (default) — the router has its own hostname (e.g.
+- `redirect` (default): the router has its own hostname (e.g.
   `f-r.juicey.dev`) and 302s home-node files to `home_url`.
-- `proxy` — the router sits in front of `home_url`; home-node files are
+- `proxy`: the router sits in front of `home_url`; home-node files are
   streamed from `local_upstream` instead of redirected (avoids loops).
 
 ## Running

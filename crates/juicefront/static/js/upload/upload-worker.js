@@ -245,7 +245,7 @@ ctx.onconnect = (event) => {
       }
     } else if (msg.type === "ping") {
       // Ping/pong is answered on this port directly, so it proves only that the
-      // worker thread is alive — not that item/snapshot broadcasts still work.
+      // worker thread is alive, but not that item/snapshot broadcasts still work.
       try { port.postMessage({ type: "pong", idleMs: Date.now() - lastEmitOkAt }); } catch {}
     } else if (msg.type === "disconnect") {
       // The page is going away; drop its port so broadcast work stays proportional to open tabs.

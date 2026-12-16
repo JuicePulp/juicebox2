@@ -45,7 +45,7 @@ const { publicFileInfo } = JuiceboxApi;
 
     function tierBadge(f) {
         var st = f.tier_state || (f.hot ? "hot" : (f.tier || "standard"));
-        var pinned = f.tier_pinned ? ' <span class="tier-standard" title="Manually set — auto-promoter skips this file">pinned</span>' : '';
+        var pinned = f.tier_pinned ? ' <span class="tier-standard" title="Manually set, so the auto-promoter skips this file">pinned</span>' : '';
         if (st === "hot") return '<span class="hot-badge">HOT</span>' + pinned;
         if (st === "warming") return '<span class="tier-badge tier-warming">WARMING</span>';
         if (st === "cooling") return '<span class="tier-badge tier-cooling">COOLING</span>';

@@ -17,9 +17,9 @@
  * in the UI instead of silently disappearing.
  */
 
-/** NAME → integer. Frozen: codes are a wire format and must not drift. */
+/** NAME to integer mapping. Frozen: codes are a wire format and must not drift. */
 export const E = Object.freeze({
-  // 1xxx — client / local
+  // 1xxx: client / local
   UPLOAD_FAILED: 1000,
   CLIENT_ABORTED: 1001,
   COMPRESS_FAILED: 1002,
@@ -41,14 +41,14 @@ export const E = Object.freeze({
   INVALID_ID: 1018,
   UNKNOWN: 1019,
 
-  // 2xxx — transport
+  // 2xxx: transport
   TRANSPORT_ERROR: 2000,
   NETWORK_ERROR: 2001,
   CLOUDFLARE_ERROR: 2002,
   GATEWAY_ERROR: 2003,
   GATEWAY_TIMEOUT: 2004,
 
-  // 3xxx — request / session / auth / upload protocol
+  // 3xxx: request / session / auth / upload protocol
   BAD_REQUEST: 3000,
   UNAUTHORIZED: 3001,
   SESSION_EXPIRED: 3002,
@@ -65,7 +65,7 @@ export const E = Object.freeze({
   TICKET_INVALID: 3013,
   TICKET_EXPIRED: 3014,
 
-  // 4xxx — server / storage
+  // 4xxx: server / storage
   SERVER_ERROR: 4000,
   INTERNAL_ERROR: 4001,
   SERVER_BUSY: 4002,
@@ -78,7 +78,7 @@ export const E = Object.freeze({
   STAGE_FAILED: 4009,
   VERIFY_FAILED: 4010,
 
-  // 5xxx — TUS / assembly
+  // 5xxx: TUS / assembly
   TUS_ERROR: 5000,
   TUS_CREATE_FAILED: 5001,
   TUS_PATCH_FAILED: 5002,
@@ -90,7 +90,7 @@ export const E = Object.freeze({
   ASSEMBLY_FAILED: 5008,
 });
 
-/** integer → legacy name, for logs and human-friendly titles. */
+/** Integer to legacy name mapping, for logs and human-friendly titles. */
 export const ERROR_NAME = Object.freeze(Object.entries(E).reduce((acc, [name, code]) => {
   acc[code] = name;
   return acc;
@@ -104,23 +104,23 @@ export const ERROR_TEXT = Object.freeze({
   1014: "The upload took too long and timed out before the server replied",
   1013: "The upload stalled: no data arrived before the server's idle deadline",
   4000: "The server returned an error while handling the upload",
-  4002: "The server is busy right now — please try again in a moment",
+  4002: "The server is busy right now, please try again in a moment",
   4003: "The upload service is temporarily unavailable",
   2003: "An upstream gateway rejected the upload request",
   2004: "An upstream gateway timed out before the upload server replied",
-  2002: "The edge network reported an origin failure — retry in a moment",
+  2002: "The edge network reported an origin failure, retry in a moment",
   3000: "The upload request was malformed or missing required fields",
-  3001: "The request was not authorized — refresh the page and try again",
-  3002: "The upload session expired — refresh the page and try again",
-  3003: "The upload session could not be initialized — refresh the page",
-  3004: "The upload session was rejected by the server — refresh and retry",
+  3001: "The request was not authorized, refresh the page and try again",
+  3002: "The upload session expired, refresh the page and try again",
+  3003: "The upload session could not be initialized, refresh the page",
+  3004: "The upload session was rejected by the server, refresh and retry",
   3005: "This upload is not permitted by the server's policy",
   3006: "The upload endpoint or file was not found on the server",
-  3007: "The upload reservation no longer exists — start a new upload",
+  3007: "The upload reservation no longer exists, start a new upload",
   3008: "The server does not allow this request method for uploads",
   3009: "The server reported a conflict with an existing upload",
   3011: "The server did not return a usable upload reservation",
-  3012: "Another upload already claimed this reservation — retry",
+  3012: "Another upload already claimed this reservation, retry",
   3013: "The one-time upload ticket is invalid",
   3014: "The one-time upload ticket expired before the data arrived",
   5001: "The resumable upload session could not be created",
@@ -135,18 +135,18 @@ export const ERROR_TEXT = Object.freeze({
   1008: "The server's response could not be understood",
   1003: "The server's JSON response could not be parsed",
   1002: "The file could not be compressed before uploading",
-  1015: "The uploaded data did not match its checksum — retry the upload",
+  1015: "The uploaded data did not match its checksum, retry the upload",
   4009: "The server could not move the file into its final storage location",
   4001: "The upload server hit an internal error",
   1001: "The upload was cancelled before it finished",
   1010: "The background upload worker stopped responding",
   1011: "A message to the background upload worker could not be delivered",
   1012: "The upload stopped making progress before it finished",
-  3010: "Too many upload requests were made — wait a moment and retry",
-  4007: "The server's storage is full — try a shorter retention time",
+  3010: "Too many upload requests were made, wait a moment and retry",
+  4007: "The server's storage is full, try a shorter retention time",
   1007: "The storage quota for this upload was exceeded",
   4006: "The file's media type is not accepted by the upload endpoint",
-  1016: "All automatic retry attempts were used up — try again manually",
+  1016: "All automatic retry attempts were used up, try again manually",
   4004: "The server does not implement this upload feature",
   4005: "The server detected a redirect loop while processing the upload",
   1009: "The server returned an unreadable response",
@@ -160,7 +160,7 @@ export const ERROR_TEXT = Object.freeze({
   1019: "We don't really know what happened there... Sorry!",
 });
 
-/** HTTP status → integer code. Status 0 is a failed transport, never a default. */
+/** HTTP status to integer code mapping. Status 0 is a failed transport, never a default. */
 export const STATUS_CODES = Object.freeze({
   0: E.TRANSPORT_ERROR,
   400: E.BAD_REQUEST,
@@ -189,7 +189,7 @@ export const STATUS_CODES = Object.freeze({
   524: E.CLOUDFLARE_ERROR,
 });
 
-/** Common backend string codes → integer. All legacy names map to themselves. */
+/** Common backend string codes to integer mapping. All legacy names map to themselves. */
 export const SERVER_CODE_MAP = Object.freeze({
   ...Object.fromEntries(Object.keys(E).map((name) => [name, E[name]])),
   TASK_PANICKED: E.INTERNAL_ERROR,
@@ -377,7 +377,7 @@ export function classifyFailure({ phase, err, status, statusText, body, code, me
     } catch {}
   }
 
-  // 3. HTTP status mapping (including status 0 → TRANSPORT_ERROR).
+  // 3. HTTP status mapping (including status 0 to TRANSPORT_ERROR).
   if (!errorCode && status != null && status !== "") {
     const mapped = STATUS_CODES[Number(status)];
     if (mapped) errorCode = mapped;
@@ -386,7 +386,7 @@ export function classifyFailure({ phase, err, status, statusText, body, code, me
   // 4. Error name / message heuristics.
   if (!errorCode) errorCode = codeFromError(err);
 
-  // 5. Last resort — deliberately never NETWORK_ERROR.
+  // 5. Last resort: deliberately never NETWORK_ERROR.
   if (!errorCode) errorCode = E.UPLOAD_FAILED;
 
   if (!errorMessage) errorMessage = ERROR_TEXT[errorCode] || ERROR_TEXT[E.UPLOAD_FAILED];
@@ -402,12 +402,12 @@ export function classifyFailure({ phase, err, status, statusText, body, code, me
   if (err && typeof err.message === "string" && !isGenericMessage(err.message)) {
     const original = err.message.trim();
     if (original !== String(errorCode) && original !== ERROR_NAME[errorCode] && !errorMessage.includes(original))
-      errorMessage += (errorMessage ? " — " : "") + original;
+      errorMessage += (errorMessage ? "; " : "") + original;
   }
 
   // An unrecognised server code must survive even though the UI shows [1019].
   if (errorCode === E.UNKNOWN && rawCode && !errorMessage.includes("Server code: " + rawCode))
-    errorMessage += (errorMessage ? " — " : "") + "Server code: " + rawCode;
+    errorMessage += (errorMessage ? "; " : "") + "Server code: " + rawCode;
 
   try {
     if (typeof console !== "undefined" && console && typeof console.error === "function")

@@ -132,7 +132,7 @@ let workerValidating = false;
 const workerInputs = new Map;
 const workerAckTimers = new Map;
 const workerAcked = new Set;
-// Only item/snapshot deliveries advance this — pong/probe-ok are answered on the
+// Only item/snapshot deliveries advance this; pong/probe-ok are answered on the
 // tab's own port and cannot prove that broadcasts still reach any tab.
 let lastItemAt = 0;
 // The worker must ack an enqueue within this window or the upload restarts locally.
