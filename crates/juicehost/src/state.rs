@@ -161,6 +161,10 @@ impl AppState {
             },
             backend_client: reqwest::Client::builder()
                 .timeout(Duration::from_secs(2))
+                // The backend client is used with config-derived URLs. Never
+                // follow a redirect: a stored/user-influenced storage host
+                // could otherwise redirect a fetch into the private network.
+                .redirect(reqwest::redirect::Policy::none())
                 .build()
                 .expect("fixed backend HTTP client configuration must be valid"),
             file_status_cache: Arc::new(DashMap::new()),

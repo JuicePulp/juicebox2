@@ -2,7 +2,22 @@ use std::sync::Arc;
 
 use axum::routing;
 
-use crate::state::AppState;
+use crate::{error::AppError, state::AppState};
+
+/// TUS session URLs are bearer-capability-like, but every other file mutation
+/// in juiceback checks ownership. Do the same here so a leaked/nano-guessable
+/// session id cannot be used to hijack or cancel someone else's upload.
+pub(crate) fn ensure_upload_owner(
+    state: &Arc<AppState>,
+    id: &str,
+    user_id: &str,
+) -> Result<(), AppError> {
+    let upload = state.tus.get(id).ok_or(AppError::TusSessionNotFound)?;
+    if upload.user_id != user_id {
+        return Err(AppError::Forbidden("not your TUS upload session".into()));
+    }
+    Ok(())
+}
 
 pub mod completion;
 pub mod create;

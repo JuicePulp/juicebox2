@@ -8,7 +8,7 @@ use axum::{
 };
 
 use super::state::release_parallel_slot;
-use crate::{error::AppError, state::AppState};
+use crate::{error::AppError, routes::UserId, state::AppState};
 
 /// The read also refreshes `last_activity`.
 #[utoipa::path(
@@ -29,8 +29,10 @@ use crate::{error::AppError, state::AppState};
 )]
 pub async fn get_upload_handler(
     State(state): State<Arc<AppState>>,
+    UserId(user_id): UserId,
     Path(id): Path<String>,
 ) -> Result<Response, AppError> {
+    super::ensure_upload_owner(&state, &id, &user_id)?;
     let (offset, total_length) = {
         let mut upload = state.tus.get_mut(&id).ok_or(AppError::TusSessionNotFound)?;
         upload.last_activity = chrono::Utc::now().timestamp();
@@ -60,8 +62,10 @@ pub async fn get_upload_handler(
 )]
 pub async fn health_upload_handler(
     State(state): State<Arc<AppState>>,
+    UserId(user_id): UserId,
     Path(id): Path<String>,
 ) -> Result<Json<serde_json::Value>, AppError> {
+    super::ensure_upload_owner(&state, &id, &user_id)?;
     let (offset, total_length, storage_host, capability) = {
         let mut upload = state.tus.get_mut(&id).ok_or(AppError::TusSessionNotFound)?;
         upload.last_activity = chrono::Utc::now().timestamp();
@@ -140,8 +144,10 @@ pub async fn options_handler() -> Response {
 )]
 pub async fn delete_upload_handler(
     State(state): State<Arc<AppState>>,
+    UserId(user_id): UserId,
     Path(id): Path<String>,
 ) -> Result<Response, AppError> {
+    super::ensure_upload_owner(&state, &id, &user_id)?;
     let existing = state.tus.get(&id).ok_or(AppError::TusSessionNotFound)?;
     let sid = existing.session_id.clone();
     let pi = existing.part_index;

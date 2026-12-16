@@ -1164,7 +1164,7 @@ pub async fn index(
         locale,
         modals_html(locale, &absolute_url(&headers, &path_query), &uri_path, &data.eff),
         ads_html(locale, &headers),
-        vec!["/static/js/upload-card.js".to_owned()],
+        vec!["/static/js/upload/upload-card.js".to_owned()],
     );
     yield Ok::<_, std::convert::Infallible>(bytes::Bytes::from(
         IndexTpl {
@@ -1559,7 +1559,7 @@ pub async fn files_page(
         locale,
         modals_html(locale, &absolute_url(&headers, &path_query), &uri_path, &data.eff),
         ads_html(locale, &headers),
-        vec!["/static/js/files.js".to_owned()],
+        vec!["/static/js/ui/files.js".to_owned()],
     );
     yield Ok::<_, std::convert::Infallible>(bytes::Bytes::from(
         FilesPageTpl {
@@ -2235,55 +2235,55 @@ struct AdminPage {
 const ADMIN_INDEX: AdminPage = AdminPage {
     page: "index",
     title: "Admin Panel - Juicebox",
-    scripts: &["/static/js/admin-index.js"],
+    scripts: &["/static/js/admin/admin-index.js"],
 };
 
 const ADMIN_LOGIN: AdminPage = AdminPage {
     page: "login",
     title: "Admin Login - Juicebox",
-    scripts: &["/static/js/admin-login.js"],
+    scripts: &["/static/js/admin/admin-login.js"],
 };
 
 const ADMIN_FILES: AdminPage = AdminPage {
     page: "files",
     title: "Uploaded Files - Admin - Juicebox",
-    scripts: &["/static/js/admin-files.js"],
+    scripts: &["/static/js/admin/admin-files.js"],
 };
 
 const ADMIN_BANS: AdminPage = AdminPage {
     page: "bans",
     title: "Banned IPs - Admin - Juicebox",
-    scripts: &["/static/js/admin-bans.js"],
+    scripts: &["/static/js/admin/admin-bans.js"],
 };
 
 const ADMIN_HOSTERS: AdminPage = AdminPage {
     page: "hosters",
     title: "Hosters - Admin - Juicebox",
-    scripts: &["/static/js/admin-hosters.js"],
+    scripts: &["/static/js/admin/admin-hosters.js"],
 };
 
 const ADMIN_API_KEYS: AdminPage = AdminPage {
     page: "api_keys",
     title: "API Keys - Admin - Juicebox",
-    scripts: &["/static/js/admin-api-keys.js"],
+    scripts: &["/static/js/admin/admin-api-keys.js"],
 };
 
 const ADMIN_REPORTS: AdminPage = AdminPage {
     page: "reports",
     title: "Reports - Admin - Juicebox",
-    scripts: &["/static/js/admin-reports.js"],
+    scripts: &["/static/js/admin/admin-reports.js"],
 };
 
 const ADMIN_FEEDBACK: AdminPage = AdminPage {
     page: "feedback",
     title: "Feedback - Admin - Juicebox",
-    scripts: &["/static/js/admin-feedback.js"],
+    scripts: &["/static/js/admin/admin-feedback.js"],
 };
 
 const ADMIN_ANNOUNCEMENT: AdminPage = AdminPage {
     page: "announcement",
     title: "Announcement - Admin - Juicebox",
-    scripts: &["/static/js/admin-announcement.js"],
+    scripts: &["/static/js/admin/admin-announcement.js"],
 };
 
 fn admin_html(page: AdminPage) -> Response<Body> {
