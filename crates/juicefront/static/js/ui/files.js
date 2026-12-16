@@ -1,17 +1,17 @@
 import { JuiceboxUtil } from "../core/util.js"
-const { announce, esc, formatSize } = JuiceboxUtil;;
+const { announce, esc, formatSize } = JuiceboxUtil;
 import { JuiceboxSounds } from "./sounds.js"
-const { playSound } = JuiceboxSounds;;
+const { playSound } = JuiceboxSounds;
 import { JuiceboxCopy } from "./copy.js"
-const { iconHTML, makeUrlVariantToggle, urlVariantLabels, applyVariantUrl } = JuiceboxCopy;;
+const { iconHTML, makeUrlVariantToggle, urlVariantLabels, applyVariantUrl } = JuiceboxCopy;
 import { JuiceboxApi } from "../core/api.js"
-const { publicFile, publicFileRename, publicFileRenew } = JuiceboxApi;;
+const { publicFile, publicFileRename, publicFileRenew } = JuiceboxApi;
 import { JuiceboxQr } from "./qr.js"
-const { openQrModal } = JuiceboxQr;;
+const { openQrModal } = JuiceboxQr;
 import { JuiceboxFileEvents } from "./file-events.js"
-const { onFileDeleted, emitFileDeleted, removeLocalFile } = JuiceboxFileEvents;;
+const { onFileDeleted, emitFileDeleted, removeLocalFile } = JuiceboxFileEvents;
 import { JuiceboxI18n } from "../core/i18n.js"
-const { t } = JuiceboxI18n;;
+const { t } = JuiceboxI18n;
 
 function loc() {
   return document.documentElement.lang || "en";

@@ -1,5 +1,5 @@
 import { JuiceboxUploadConfig } from "./upload-config.js"
-const { TEXT_LIKE_RE } = JuiceboxUploadConfig;;
+const { TEXT_LIKE_RE } = JuiceboxUploadConfig;
 /** Returns `{ file, isGzip }`; falls back to the original on error or under 10% savings. */
 export async function compressFile(file) {
   if (file.size < 1024 * 1024)

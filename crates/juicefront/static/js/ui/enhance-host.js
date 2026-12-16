@@ -1,13 +1,13 @@
 import { JuiceboxUtil } from "../core/util.js"
-const { formatMaxSize, readCookie, writeCookie } = JuiceboxUtil;;
+const { formatMaxSize, readCookie, writeCookie } = JuiceboxUtil;
 import { JuiceboxPresence } from "./presence.js"
-const { clearHostGlow, shouldGlowHost } = JuiceboxPresence;;
+const { clearHostGlow, shouldGlowHost } = JuiceboxPresence;
 import { JuiceboxSounds } from "./sounds.js"
-const { setSoundEnabled } = JuiceboxSounds;;
+const { setSoundEnabled } = JuiceboxSounds;
 import { JuiceboxHaptics } from "./haptics.js"
-const { hapticsEnabled, setHapticsEnabled } = JuiceboxHaptics;;
+const { hapticsEnabled, setHapticsEnabled } = JuiceboxHaptics;
 import { JuiceboxDither } from "../upload/dither.js"
-const { paintDitherOverlay, clearDitherOverlay, repaintDitherOverlay } = JuiceboxDither;;
+const { paintDitherOverlay, clearDitherOverlay, repaintDitherOverlay } = JuiceboxDither;
 
 var MOTION_KEY = "juicebox_reduce_motion";
 var SOUND_KEY = "juicebox_sound";

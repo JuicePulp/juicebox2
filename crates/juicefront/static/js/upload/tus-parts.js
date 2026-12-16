@@ -1,19 +1,19 @@
 import { JuiceboxUploadConfig } from "./upload-config.js"
-const { UPLOAD_URL, PARALLEL_STREAMS, TUNER_INTERVAL_MS, INITIAL_WORKERS, MAX_PART_RUNS, LAST_SPEED_KEY, TUS_MAX_PARTS, tusPartCount, tusPartMaxChunk, tusChunkForRate, initialTusChunk, tusPipelineWindow, gzipEligible, isKnownCompressed, DIRECT_COMPLETE_TIMEOUT_MS, streamsForRate, detectNetTier, TIER_DEFAULT_BPS } = JuiceboxUploadConfig;;
+const { UPLOAD_URL, PARALLEL_STREAMS, TUNER_INTERVAL_MS, INITIAL_WORKERS, MAX_PART_RUNS, LAST_SPEED_KEY, TUS_MAX_PARTS, tusPartCount, tusPartMaxChunk, tusChunkForRate, initialTusChunk, tusPipelineWindow, gzipEligible, isKnownCompressed, DIRECT_COMPLETE_TIMEOUT_MS, streamsForRate, detectNetTier, TIER_DEFAULT_BPS } = JuiceboxUploadConfig;
 import { JuiceboxUploadTweaks } from "./upload-tweaks.js"
-const { tweakEngineEnabled } = JuiceboxUploadTweaks;;
+const { tweakEngineEnabled } = JuiceboxUploadTweaks;
 import { JuiceboxStreamLimiter } from "./stream-limiter.js"
-const { tryAcquireStream, releaseStream } = JuiceboxStreamLimiter;;
+const { tryAcquireStream, releaseStream } = JuiceboxStreamLimiter;
 import { JuiceboxTus } from "./tus.js"
-const { encodeTusMeta } = JuiceboxTus;;
+const { encodeTusMeta } = JuiceboxTus;
 import { JuiceboxApi } from "../core/api.js"
-const { publicFileInfo } = JuiceboxApi;;
+const { publicFileInfo } = JuiceboxApi;
 import { JuiceboxUploadErrors } from "./upload-errors.js"
-const { E } = JuiceboxUploadErrors;;
+const { E } = JuiceboxUploadErrors;
 import { JuiceboxCommon } from "./common.js"
-const { generateId, gzipBlob, uploadFailure, LiveProgress } = JuiceboxCommon;;
+const { generateId, gzipBlob, uploadFailure, LiveProgress } = JuiceboxCommon;
 import { JuiceboxHttp } from "./http.js"
-const { ensureUploadSession, fetchWithTimeout, fetchWithRetry, reserveQuickLink, waitForReservedFile, createTusSession, tusHealth, healthOffset, healthStorageReady, SAFE_HEALTH_MS } = JuiceboxHttp;;
+const { ensureUploadSession, fetchWithTimeout, fetchWithRetry, reserveQuickLink, waitForReservedFile, createTusSession, tusHealth, healthOffset, healthStorageReady, SAFE_HEALTH_MS } = JuiceboxHttp;
 
 async function uploadTusPart(item, file, sessionId, partIndex, totalParts, signal, hooks, reserveReady, getReserveId, getReserveToken, clearReserve, controls, netTier, probeShared, safe, hintBps) {
   const partSize = Math.ceil(file.size / totalParts);

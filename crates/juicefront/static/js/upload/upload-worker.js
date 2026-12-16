@@ -1,12 +1,12 @@
 import { JuiceboxEngine } from "./engine.js";
 import { JuiceboxUploadConfig } from "./upload-config.js"
-const { UPLOAD_URL, setUploadModeHint } = JuiceboxUploadConfig;;
+const { UPLOAD_URL, setUploadModeHint } = JuiceboxUploadConfig;
 import { JuiceboxTus } from "./tus.js"
-const { deleteTus, uniqueTusIds } = JuiceboxTus;;
+const { deleteTus, uniqueTusIds } = JuiceboxTus;
 import { JuiceboxUploadErrors } from "./upload-errors.js"
-const { E } = JuiceboxUploadErrors;;
+const { E } = JuiceboxUploadErrors;
 import { JuiceboxUploadStore } from "./upload-store.js"
-const { queueItem, queueItemNow, removeQueueItem } = JuiceboxUploadStore;;
+const { queueItem, queueItemNow, removeQueueItem } = JuiceboxUploadStore;
 const ctx = self;
 const WORKER_VERSION = (() => {
   try {

@@ -1,19 +1,19 @@
 import { JuiceboxUploadConfig } from "./upload-config.js"
-const { TUS_THRESHOLD, DIRECT_PARALLEL_THRESHOLD, REMOTE_STREAM_MAX_BYTES, readUploadMode, uploadMethodFor, preferStream, lastUploadBps } = JuiceboxUploadConfig;;
+const { TUS_THRESHOLD, DIRECT_PARALLEL_THRESHOLD, REMOTE_STREAM_MAX_BYTES, readUploadMode, uploadMethodFor, preferStream, lastUploadBps } = JuiceboxUploadConfig;
 import { JuiceboxUtil } from "../core/util.js"
-const { announce } = JuiceboxUtil;;
+const { announce } = JuiceboxUtil;
 import { JuiceboxDirect } from "./direct.js"
-const { startDirectUpload, startDirectTicketUpload } = JuiceboxDirect;;
+const { startDirectUpload, startDirectTicketUpload } = JuiceboxDirect;
 import { JuiceboxDirectParallel } from "./direct-parallel.js"
-const { startDirectParallelUpload } = JuiceboxDirectParallel;;
+const { startDirectParallelUpload } = JuiceboxDirectParallel;
 import { JuiceboxTusParts } from "./tus-parts.js"
-const { startTusUpload } = JuiceboxTusParts;;
+const { startTusUpload } = JuiceboxTusParts;
 import { JuiceboxTusStream } from "./tus-stream.js"
-const { startTusStreamUpload } = JuiceboxTusStream;;
+const { startTusStreamUpload } = JuiceboxTusStream;
 import { JuiceboxCommon } from "./common.js"
-const { extractServerId, generateId } = JuiceboxCommon;;
+const { extractServerId, generateId } = JuiceboxCommon;
 import { JuiceboxHttp } from "./http.js"
-const { ensureUploadSession } = JuiceboxHttp;;
+const { ensureUploadSession } = JuiceboxHttp;
 
 /** Entry point for one upload; resume state on `item` wins over a fresh transport choice. Returns `{ abort }`. */
 export function startUpload(item, file, controls) {

@@ -1,13 +1,13 @@
 import { JuiceboxUploadConfig } from "./upload-config.js"
-const { UPLOAD_URL, STREAM_START_CHUNK, STREAM_MIN_CHUNK, STREAM_MAX_CHUNK, STREAM_TARGET_SECS, DIRECT_COMPLETE_TIMEOUT_MS } = JuiceboxUploadConfig;;
+const { UPLOAD_URL, STREAM_START_CHUNK, STREAM_MIN_CHUNK, STREAM_MAX_CHUNK, STREAM_TARGET_SECS, DIRECT_COMPLETE_TIMEOUT_MS } = JuiceboxUploadConfig;
 import { JuiceboxTus } from "./tus.js"
-const { encodeTusMeta } = JuiceboxTus;;
+const { encodeTusMeta } = JuiceboxTus;
 import { JuiceboxApi } from "../core/api.js"
-const { publicFileInfo } = JuiceboxApi;;
+const { publicFileInfo } = JuiceboxApi;
 import { JuiceboxCommon } from "./common.js"
-const { LiveProgress, uploadFailure } = JuiceboxCommon;;
+const { LiveProgress, uploadFailure } = JuiceboxCommon;
 import { JuiceboxHttp } from "./http.js"
-const { ensureUploadSession, fetchWithTimeout, reserveQuickLink, waitForReservedFile, createTusSession, tusHealth, healthOffset, SAFE_HEALTH_MS } = JuiceboxHttp;;
+const { ensureUploadSession, fetchWithTimeout, reserveQuickLink, waitForReservedFile, createTusSession, tusHealth, healthOffset, SAFE_HEALTH_MS } = JuiceboxHttp;
 
 // Consecutive PATCH failures tolerated before a stream upload gives up; safe mode doubles it.
 const STREAM_MAX_FAILURES = 5;

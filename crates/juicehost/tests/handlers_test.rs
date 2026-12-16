@@ -1576,9 +1576,10 @@ async fn protected_file_serves_unlock_shell() {
     let (status, headers, body) = get_public(&app, "/f/abc12345?inline=1", None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body, b"ciphertext-bytes");
+    // Ciphertext is served as opaque bytes so proxies leave ranges untouched.
     assert_eq!(
         headers.get("content-type").and_then(|v| v.to_str().ok()),
-        Some("text/plain; charset=utf-8")
+        Some("application/octet-stream")
     );
     assert_eq!(
         headers

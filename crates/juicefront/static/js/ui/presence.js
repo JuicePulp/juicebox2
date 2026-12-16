@@ -1,7 +1,7 @@
 import { JuiceboxApi } from "../core/api.js"
-const { apiPresence } = JuiceboxApi;;
+const { apiPresence } = JuiceboxApi;
 import { JuiceboxUtil } from "../core/util.js"
-const { hasCookie } = JuiceboxUtil;;
+const { hasCookie } = JuiceboxUtil;
 let eventSource = null;
 let connected = false;
 let devices = [];

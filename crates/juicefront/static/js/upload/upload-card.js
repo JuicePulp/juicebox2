@@ -1,34 +1,34 @@
 import { JuiceboxI18n } from "../core/i18n.js"
-const { t } = JuiceboxI18n;;
+const { t } = JuiceboxI18n;
 import { JuiceboxUtil } from "../core/util.js"
-const { announce, formatSize } = JuiceboxUtil;;
+const { announce, formatSize } = JuiceboxUtil;
 import { JuiceboxSounds } from "../ui/sounds.js"
-const { playSound } = JuiceboxSounds;;
+const { playSound } = JuiceboxSounds;
 import { JuiceboxCopy } from "../ui/copy.js"
-const { iconHTML, iconForMime, extIcon, makeCopyBar, copyBarStrings, attachUrlVariantsAfter, urlVariantLabels, createDeleteButton, vanityMsg } = JuiceboxCopy;;
+const { iconHTML, iconForMime, extIcon, makeCopyBar, copyBarStrings, attachUrlVariantsAfter, urlVariantLabels, createDeleteButton, vanityMsg } = JuiceboxCopy;
 import { JuiceboxUploadConfig } from "./upload-config.js"
-const { UPLOAD_URL, readMaxFileSize, readDefaultTtlHours, readUploadPassword, readSafeUploadEnabled, TUS_THRESHOLD } = JuiceboxUploadConfig;;
+const { UPLOAD_URL, readMaxFileSize, readDefaultTtlHours, readUploadPassword, readSafeUploadEnabled, TUS_THRESHOLD } = JuiceboxUploadConfig;
 import { JuiceboxApi } from "../core/api.js"
-const { apiFetch, apiFetchJob, publicFile } = JuiceboxApi;;
+const { apiFetch, apiFetchJob, publicFile } = JuiceboxApi;
 import { JuiceboxEnhanceRetention } from "../ui/enhance-retention.js"
-const { enhanceRetention, rebuildRetention } = JuiceboxEnhanceRetention;;
+const { enhanceRetention, rebuildRetention } = JuiceboxEnhanceRetention;
 import { JuiceboxEnhanceHost } from "../ui/enhance-host.js"
-const { enhanceHostSelector, readSelectedHost, readQuickLinkEnabled, readDangerLevel, initHostGlow, updateDropMaxSize } = JuiceboxEnhanceHost;;
+const { enhanceHostSelector, readSelectedHost, readQuickLinkEnabled, readDangerLevel, initHostGlow, updateDropMaxSize } = JuiceboxEnhanceHost;
 import { JuiceboxPresence } from "../ui/presence.js"
-const { connectPresence } = JuiceboxPresence;;
+const { connectPresence } = JuiceboxPresence;
 import { JuiceboxUploadRouter } from "./upload-router.js"
-const { resolveUploadHost } = JuiceboxUploadRouter;;
+const { resolveUploadHost } = JuiceboxUploadRouter;
 import { JuiceboxFileValidation } from "./file-validation.js"
-const { validateFileClient } = JuiceboxFileValidation;;
+const { validateFileClient } = JuiceboxFileValidation;
 import { JuiceboxUploadStorage } from "./upload-storage.js"
-const { upsertLocalFile } = JuiceboxUploadStorage;;
+const { upsertLocalFile } = JuiceboxUploadStorage;
 import { JuiceboxUploadClientLoader } from "./upload-client-loader.js"
-const { enqueueUpload, cancelUpload, removeUpload, subscribe, getUploads, wasRemoved, connectUploads, findPausedUpload, resumeUpload } = JuiceboxUploadClientLoader;;
+const { enqueueUpload, cancelUpload, removeUpload, subscribe, getUploads, wasRemoved, connectUploads, findPausedUpload, resumeUpload } = JuiceboxUploadClientLoader;
 import { JuiceboxEngine } from "./engine.js";
 import { JuiceboxHostSelector } from "../ui/host-selector.js"
-const { initHostSelector } = JuiceboxHostSelector;;
+const { initHostSelector } = JuiceboxHostSelector;
 import { JuiceboxUploadErrors } from "./upload-errors.js"
-const { classifyFailure, normalizeCode, ERROR_NAME, E } = JuiceboxUploadErrors;;
+const { classifyFailure, normalizeCode, ERROR_NAME, E } = JuiceboxUploadErrors;
 
 // Folder zipping is only needed on a directory drop, so it stays out of the first load.
 // JS modules are served with `no-cache`, so no manual version suffix is needed.

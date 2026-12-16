@@ -1,7 +1,7 @@
 import { JuiceboxCopy } from "./copy.js"
-const { iconHTML } = JuiceboxCopy;;
+const { iconHTML } = JuiceboxCopy;
 import { JuiceboxUtil } from "../core/util.js"
-const { announce } = JuiceboxUtil;;
+const { announce } = JuiceboxUtil;
 
 // The qrcode module is loaded only when a QR is opened to keep first paint light.
 async function qrFactory() {

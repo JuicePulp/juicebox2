@@ -156,15 +156,13 @@ pub async fn create_upload_handler(
     }
 
     if !has_reservation {
-        storage_host = Some(
-            crate::storage_client::resolve_capacity_host(
-                &state,
-                storage_host.as_deref(),
-                total_length.max(declared_file_size),
-                Some(ttl_hours),
-            )
-            .await?,
-        );
+        storage_host = crate::storage_client::resolve_capacity_host(
+            &state,
+            storage_host.as_deref(),
+            total_length.max(declared_file_size),
+            Some(ttl_hours),
+        )
+        .await?;
     }
     if storage_host.is_none() {
         storage_host = crate::routes::upload::region_host(&state, &headers, addr)

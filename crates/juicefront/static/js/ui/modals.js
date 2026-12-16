@@ -1,11 +1,11 @@
 import { JuiceboxPair } from "./pair.js"
-const { initPairModal } = JuiceboxPair;;
+const { initPairModal } = JuiceboxPair;
 import { JuiceboxSounds } from "./sounds.js"
-const { playSound } = JuiceboxSounds;;
+const { playSound } = JuiceboxSounds;
 import { JuiceboxUploadTweaks } from "../upload/upload-tweaks.js"
-const { setTweakEngineEnabled, tweakEngineEnabled } = JuiceboxUploadTweaks;;
+const { setTweakEngineEnabled, tweakEngineEnabled } = JuiceboxUploadTweaks;
 import { JuiceboxUtil } from "../core/util.js"
-const { announce, readCookie, writeCookie } = JuiceboxUtil;;
+const { announce, readCookie, writeCookie } = JuiceboxUtil;
 
 (function () {
   var cfg = document.querySelector("[data-i18n-config]");

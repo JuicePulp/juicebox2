@@ -1,9 +1,9 @@
 import { JuiceboxRipple } from "./ripple.js"
-const { initRipple } = JuiceboxRipple;;
+const { initRipple } = JuiceboxRipple;
 import { JuiceboxHaptics } from "./haptics.js"
-const { initHaptics } = JuiceboxHaptics;;
+const { initHaptics } = JuiceboxHaptics;
 import { JuiceboxPresence } from "./presence.js"
-const { connectPresence } = JuiceboxPresence;;
+const { connectPresence } = JuiceboxPresence;
 import "../core/netdebug.js";
 
 function setOffline(offline) {

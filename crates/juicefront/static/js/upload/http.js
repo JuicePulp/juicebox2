@@ -1,7 +1,7 @@
 import { JuiceboxUploadConfig } from "./upload-config.js"
-const { UPLOAD_URL, RESERVE_URL } = JuiceboxUploadConfig;;
+const { UPLOAD_URL, RESERVE_URL } = JuiceboxUploadConfig;
 import { JuiceboxApi } from "../core/api.js"
-const { publicFileInfo } = JuiceboxApi;;
+const { publicFileInfo } = JuiceboxApi;
 
 // 520-524 are Cloudflare origin failures and behave like 502-504 for retries.
 function isTransientStatus(status) {
