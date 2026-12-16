@@ -33,7 +33,12 @@ async function uploadTusPart(item, file, sessionId, partIndex, totalParts, signa
     let inflight = new Map;
     let partTusId = "";
     let healthTimer = null;
+    let stallTimer = null;
     let healthLost = false;
+    let lastPartActivity = performance.now();
+    const markPartActivity = () => {
+      lastPartActivity = performance.now();
+    };
     try {
       await reserveReady;
       const liveReserveId = getReserveId();
@@ -68,6 +73,15 @@ async function uploadTusPart(item, file, sessionId, partIndex, totalParts, signa
       if (created.res && created.res.status === 400 && liveReserveId) {
         await clearReserve?.();
         throw new Error("Upload reservation expired");
+      }
+      if (created.res && created.res.status === 413) {
+        let body = "";
+        try { body = await created.res.text(); } catch {}
+        const err = new Error("File exceeds the maximum allowed size");
+        err.status = 413;
+        err.body = body;
+        err.nonRetryable = true;
+        throw err;
       }
       if (created.completing) {
         hooks.onPartState?.({ offset: partFile.size, length: partFile.size, done: true });
@@ -115,6 +129,12 @@ async function uploadTusPart(item, file, sessionId, partIndex, totalParts, signa
             return;
           if (health.lost) {
             healthLost = true;
+            clearInterval(healthTimer);
+            // A lost session cannot make progress. Abort the current XHR so a
+            // pending chunk does not sit forever while the health timer fires.
+            try {
+              partCtrl.abort();
+            } catch {}
             return;
           }
           if (healthStorageReady(health) && Number(health.length) >= partFile.size) {
@@ -143,6 +163,7 @@ async function uploadTusPart(item, file, sessionId, partIndex, totalParts, signa
           }, idleMs);
         };
         const attempt = (tries) => {
+          markPartActivity();
           const x = new XMLHttpRequest;
           x.open("PATCH", uploadUrl, true);
           x.setRequestHeader("Content-Type", "application/offset+octet-stream");
@@ -179,6 +200,25 @@ async function uploadTusPart(item, file, sessionId, partIndex, totalParts, signa
               return null;
             }
           };
+          // Discovery uses health + HEAD/GET; all are timeout-bounded, but a
+          // hung proxy can still leave the promise pending. Never let that
+          // promise hold the whole part hostage.
+          const discoverOffsetBounded = async (ms = 20000) => {
+            let timer = null;
+            try {
+              return await Promise.race([
+                discoverOffset(),
+                new Promise((resolve) => {
+                  timer = setTimeout(() => resolve(null), ms);
+                })
+              ]);
+            } catch {
+              return null;
+            } finally {
+              if (timer)
+                clearTimeout(timer);
+            }
+          };
           const topUp = () => {
             if (body.size > last) {
               hooks.onWire(body.size - last);
@@ -187,6 +227,7 @@ async function uploadTusPart(item, file, sessionId, partIndex, totalParts, signa
           };
           x.upload.onprogress = (ev) => {
             armIdle();
+            markPartActivity();
             if (ev.lengthComputable && ev.loaded > last) {
               hooks.onWire(ev.loaded - last);
               last = ev.loaded;
@@ -219,7 +260,7 @@ async function uploadTusPart(item, file, sessionId, partIndex, totalParts, signa
             const transient = x.status === 0 || x.status === 408 || x.status >= 500;
             // A 409 means the server offset moved under us; adopt it if it is ahead.
             if (x.status === 409 && !partSignal.aborted) {
-              discoverOffset().then((serverOff) => {
+              discoverOffsetBounded().then((serverOff) => {
                 if (partSignal.aborted) {
                   reject(new Error("Upload cancelled"));
                   return;
@@ -268,6 +309,7 @@ async function uploadTusPart(item, file, sessionId, partIndex, totalParts, signa
       let adaptSince = performance.now();
       let ackedOffset = resumeOffset;
       const noteAcked = (bytes) => {
+        markPartActivity();
         hooks.onAcked(bytes);
         ackedOffset += bytes;
         hooks.onPartOffset?.(ackedOffset);
@@ -282,12 +324,28 @@ async function uploadTusPart(item, file, sessionId, partIndex, totalParts, signa
         }
       };
       let offset = resumeOffset;
+      // A part that stops reporting progress must never leave the UI at 99.4%.
+      // Final ack/finalize waits keep their own, longer idle timeout.
+      const stallLimitMs = safe ? 60000 : 90000;
+      stallTimer = setInterval(() => {
+        if (signal.aborted || healthLost || offset >= partFile.size)
+          return;
+        if (performance.now() - lastPartActivity > stallLimitMs) {
+          healthLost = true;
+          try {
+            partCtrl.abort();
+          } catch {}
+        }
+      }, 5000);
       while (offset < partFile.size || inflight.size > 0) {
         if (signal.aborted)
           throw new Error("Upload cancelled");
         if (healthLost)
           throw new Error("TUS part session lost");
-        const windowSize = tusPipelineWindow(probeDone);
+        // Safe mode trades pipelining for determinism: out-of-order chunks are
+        // legal for TUS but a 409/discovery detour is exactly where a stalled
+        // part can strand an otherwise complete upload.
+        const windowSize = safe ? 1 : tusPipelineWindow(probeDone);
         while (inflight.size < windowSize && offset < partFile.size) {
           await hooks.beforeChunk?.();
           const at = offset;
@@ -377,6 +435,8 @@ async function uploadTusPart(item, file, sessionId, partIndex, totalParts, signa
     } finally {
       if (healthTimer)
         clearInterval(healthTimer);
+      if (stallTimer)
+        clearInterval(stallTimer);
       signal.removeEventListener("abort", relayCancel);
       partCtrl.abort();
       for (const s of inflight.values())
@@ -390,7 +450,9 @@ async function uploadTusPart(item, file, sessionId, partIndex, totalParts, signa
     try {
       return await runSession();
     } catch (err) {
-      if (signal.aborted || /cancel/i.test(String(err?.message ?? ""))) {
+      // Only the outer signal means the user cancelled. A health/stall watchdog
+      // aborts the part-local controller and must still be retried.
+      if (signal.aborted) {
         throw err;
       }
       lastError = err;
@@ -400,6 +462,75 @@ async function uploadTusPart(item, file, sessionId, partIndex, totalParts, signa
     }
   }
   throw lastError;
+}
+
+/**
+ * A safe upload that fails before any bytes reach the storage host can be
+ * blocked by the edge/CORS path while the same-origin upload path still
+ * works. Retry once through the resumable path instead of parking the item
+ * as "interrupted"; terminal responses (size/policy/auth) are not retried.
+ */
+function fallbackToTus(item, file, controls, options = {}) {
+  if (!item.safeUpload || item.password || item.tusFallbackStarted)
+    return false;
+  const status = Number(options.status) || 0;
+  if (options.nonRetryable || status === 401 || status === 403 || status === 413 || status === 422)
+    return false;
+  const abandonId = item.reserveCleanupId || "";
+  const abandonToken = item.reserveCleanupToken || "";
+  if (abandonId && abandonToken) {
+    try {
+      fetch(`/file/${encodeURIComponent(abandonId)}`, {
+        method: "DELETE",
+        headers: { "X-Delete-Token": abandonToken },
+        keepalive: true
+      }).catch(() => {});
+    } catch {}
+  }
+  const next = {
+    ...item,
+    method: "tus",
+    tusFallbackStarted: true,
+    tusSessionId: "",
+    tusOffset: 0,
+    tusParts: undefined,
+    numParts: undefined,
+    progress: 0,
+    reserveId: "",
+    reserveUrl: "",
+    reserveRawUrl: "",
+    reserveDownloadUrl: "",
+    reserveDeleteToken: "",
+    reserveCleanupId: "",
+    reserveCleanupToken: "",
+    serverId: ""
+  };
+  try {
+    controls?.update?.({
+      id: item.id,
+      method: "tus",
+      state: "queued",
+      progress: 0,
+      errorCode: 0,
+      errorMessage: "",
+      tusFallbackStarted: true,
+      reserveId: "",
+      reserveUrl: "",
+      reserveRawUrl: "",
+      reserveDownloadUrl: "",
+      reserveDeleteToken: "",
+      reserveCleanupId: "",
+      reserveCleanupToken: "",
+      serverId: ""
+    });
+  } catch {}
+  try {
+    const handle = startTusUpload(next, file, controls);
+    controls?.onHandle?.(handle);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function startTusUpload(item, file, controls) {
@@ -588,7 +719,12 @@ function startTusUpload(item, file, controls) {
               onReset: () => {
                 partSent[i] = 0;
                 partAcked[i] = 0;
+                // A fresh session starts this part at zero. Reflect the lost
+                // bytes instead of leaving the row frozen at 99.4%.
+                inflightEst = 0;
                 refreshTotal();
+                progress.set(sum(partAcked));
+                update({ id: item.id, tusOffset: sum(partAcked) });
               },
               onChunk: (size) => {
                 curChunk = size;
@@ -616,6 +752,10 @@ function startTusUpload(item, file, controls) {
           } catch (err) {
             if (signal.aborted)
               return;
+            if (err?.nonRetryable) {
+              workerError ??= err;
+              return;
+            }
             if (runCounts[i] < maxPartRuns) {
               retryQueue.push(i);
               scheduleRespawn();
@@ -881,7 +1021,7 @@ function startTusUpload(item, file, controls) {
     }
     update({
       id: item.id,
-      ...uploadFailure("tus", item, err),
+      ...uploadFailure("tus", item, err, { status: err?.status, body: err?.body }),
       state: "error"
     });
   });
@@ -890,9 +1030,10 @@ function startTusUpload(item, file, controls) {
   };
 }
 
-export { startTusUpload };
+export { startTusUpload, fallbackToTus };
 
 /** Public API for JuiceboxTusParts. */
 export class JuiceboxTusParts {
   static startTusUpload = startTusUpload;
+  static fallbackToTus = fallbackToTus;
 }

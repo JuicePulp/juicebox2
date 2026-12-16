@@ -12,6 +12,7 @@ const { ensureUploadSession, fetchWithTimeout, reserveQuickLink, waitForReserved
 // Consecutive PATCH failures tolerated before a stream upload gives up; safe mode doubles it.
 const STREAM_MAX_FAILURES = 5;
 const STREAM_RETRY_DELAY_MS = 600;
+const STREAM_PATCH_TIMEOUT_MS = 2 * 60 * 1000;
 
 function startTusStreamUpload(item, file, controls) {
   const { update } = controls;
@@ -313,7 +314,7 @@ function startTusStreamUpload(item, file, controls) {
       const chunkStarted = performance.now();
       let r;
       try {
-        r = await patch(offset, end, 0);
+        r = await patch(offset, end, STREAM_PATCH_TIMEOUT_MS);
       } catch (err) {
         if (signal.aborted)
           throw new Error("Upload cancelled");
