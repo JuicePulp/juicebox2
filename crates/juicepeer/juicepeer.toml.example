@@ -1,4 +1,4 @@
-# juicepeer-relay — public WebSocket relay for Juicebox peer files.
+# juicepeer-relay: public WebSocket relay for Juicebox peer files.
 #
 # Non-secret settings only. Secrets are NEVER read from this file; supply them
 # via environment variables so they cannot be committed by accident:

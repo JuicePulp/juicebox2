@@ -1,7 +1,7 @@
 //! Outbound WebSocket client for the native juicepeer peer.
 //!
 //! The client dials the public relay, authenticates with a device JWT, announces
-//! the files it is willing to serve, and streams bytes from a **loopback-only**
+//! the files it is willing to serve, and streams bytes from a loopback-only
 //! local juicehost. Every fetch target is validated before it leaves the
 //! process: the base URL must be `http://127.0.0.1:<port>` or
 //! `http://localhost:<port>`, and request paths are restricted to the public

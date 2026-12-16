@@ -379,12 +379,12 @@ function failItem(item, pill, fill, status, errorCode, rawMessage) {
   var raw = typeof rawMessage === "string" ? rawMessage.trim() : "";
   if (code === E.UNKNOWN && typeof errorCode === "string" && errorCode.trim() &&
       !raw.includes("Server code: " + errorCode.trim())) {
-    raw += (raw ? " — " : "") + "Server code: " + errorCode.trim();
+    raw += (raw ? "; " : "") + "Server code: " + errorCode.trim();
   }
   var displayCode = code || E.UPLOAD_FAILED;
   var msg = vanityMsg(LOCALE, displayCode, raw);
   status.textContent = msg;
-  status.title = "#" + displayCode + " — " + (ERROR_NAME[displayCode] || ERROR_NAME[E.UNKNOWN]);
+  status.title = "#" + displayCode + ": " + (ERROR_NAME[displayCode] || ERROR_NAME[E.UNKNOWN]);
   announce(t(LOCALE, "upload.announce_failed", { message: msg }));
   playSound("error");
   wipeFailedReservation(item);

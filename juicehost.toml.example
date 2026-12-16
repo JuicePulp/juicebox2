@@ -47,7 +47,7 @@ allow_http = false
 # Hot-tier overflow (e.g. Cloudflare R2) for popular files. Promoted copies
 # are written here by juiceback's velocity / embed promoters; hot bytes are
 # served from R2 under the existing /f/ + /d/ URLs (no public /hot/
-# endpoint — the bucket can stay private). All unset = hot-tier disabled.
+# endpoint, so the bucket can stay private). All unset = hot-tier disabled.
 # bucket = "juicebox-hot"
 # endpoint = "https://<account-id>.r2.cloudflarestorage.com"
 # region = "auto"

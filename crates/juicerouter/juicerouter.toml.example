@@ -1,4 +1,4 @@
-# juicerouter — node registry, health and routing policy.
+# juicerouter: node registry, health and routing policy.
 # Secrets stay in env: JUICEROUTER_API_KEY (falls back to JUICEHOST_API_KEY).
 
 [server]
