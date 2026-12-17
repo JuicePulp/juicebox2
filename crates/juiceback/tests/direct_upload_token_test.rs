@@ -240,6 +240,72 @@ async fn parallel_reserve_returns_the_parent_delete_token() {
 }
 
 #[tokio::test]
+async fn parallel_complete_rejects_parts_that_were_never_issued() {
+    let server = MockServer::start().await;
+    mock_live_registration(&server).await;
+    let state = state_with_juicehost(&server.uri());
+    let app = common::mock_router(Arc::clone(&state));
+
+    let reserve = send(
+        &app,
+        "POST",
+        "/upload/direct/parallel/reserve",
+        Some(json!({
+            "filename": "big.bin",
+            "mime_type": "application/octet-stream",
+            "file_size": 1024,
+            "num_parts": 2,
+        })),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(reserve.status, StatusCode::OK, "{:?}", reserve.body);
+    let file_id = reserve.body["file_id"].as_str().unwrap().to_string();
+    let ticket = reserve.body["ticket"].as_str().unwrap().to_string();
+    let cookie = reserve.cookie.expect("reserve response sets a session");
+    let issued: Vec<String> = reserve.body["parts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|part| part["part_id"].as_str().unwrap().to_string())
+        .collect();
+
+    for part_ids in [
+        // Nothing this caller was ever issued, e.g. a victim's file id.
+        vec!["victim01".to_string(), "victim02".to_string()],
+        // One real part does not license a second, unissued one.
+        vec![issued[0].clone(), "victim02".to_string()],
+    ] {
+        let complete = send(
+            &app,
+            "POST",
+            "/upload/direct/parallel/complete",
+            Some(json!({
+                "file_id": file_id,
+                "ticket": ticket,
+                "part_ids": part_ids,
+            })),
+            Some(&cookie),
+            None,
+        )
+        .await;
+        assert_eq!(
+            complete.status,
+            StatusCode::BAD_REQUEST,
+            "{:?}",
+            complete.body
+        );
+    }
+
+    // The rejected attempts must leave the upload pending.
+    assert_eq!(
+        record(&state, &file_id).await.status,
+        db::FileRecord::STATUS_UPLOADING
+    );
+}
+
+#[tokio::test]
 async fn direct_complete_returns_the_token_and_the_token_can_delete() {
     let server = MockServer::start().await;
     let state = state_with_juicehost(&server.uri());

@@ -354,9 +354,7 @@ pub async fn store_file_ticket(
         .get(juiceproto::headers::FILE_ENCODING)
         .and_then(|value| value.to_str().ok())
         .is_some_and(|value| value.eq_ignore_ascii_case("gzip"));
-    if !gzip
-        && let Some(content_length) = headers.get(header::CONTENT_LENGTH)
-    {
+    if !gzip && let Some(content_length) = headers.get(header::CONTENT_LENGTH) {
         let declared = content_length
             .to_str()
             .ok()
@@ -366,11 +364,7 @@ pub async fn store_file_ticket(
             return Err(JuicehostError::SizeMismatch);
         }
     }
-    let body = if gzip {
-        decode_gzip_body(body)
-    } else {
-        body
-    };
+    let body = if gzip { decode_gzip_body(body) } else { body };
     let real_filename = ticket.filename.clone();
     let _permit = Arc::clone(&state.upload_semaphore)
         .try_acquire_owned()
@@ -486,8 +480,7 @@ mod tests {
     use std::io::Write;
 
     fn gzip_bytes(data: &[u8]) -> Vec<u8> {
-        let mut encoder =
-            flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
         encoder.write_all(data).unwrap();
         encoder.finish().unwrap()
     }

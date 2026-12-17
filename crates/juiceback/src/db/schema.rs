@@ -53,6 +53,7 @@ const MIGRATIONS: &[(&str, fn(&Connection) -> Result<()>)] = &[
     ("files.peer_metadata", m20_files_peer_metadata),
     ("host_api_keys", m21_host_api_keys),
     ("file_content_index", m22_file_content_index),
+    ("parallel_upload_parts", m23_parallel_upload_parts),
 ];
 
 fn m14_ip_geolocation(conn: &Connection) -> Result<()> {
@@ -645,6 +646,25 @@ fn m22_file_content_index(conn: &Connection) -> Result<()> {
             PRIMARY KEY (user_id, sha256_hex, size_bytes)
         );
         CREATE INDEX IF NOT EXISTS idx_file_content_index_file ON file_content_index(file_id);",
+    )?;
+    Ok(())
+}
+
+/// The parts issued by a parallel direct reservation. `part_id` is unique so a
+/// part object can only ever be concatenated into the file it was issued for.
+fn m23_parallel_upload_parts(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS parallel_upload_parts (
+            file_id    TEXT NOT NULL,
+            part_index INTEGER NOT NULL,
+            part_id    TEXT NOT NULL,
+            part_size  INTEGER NOT NULL,
+            created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+            PRIMARY KEY (file_id, part_index),
+            UNIQUE (part_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_parallel_upload_parts_file
+            ON parallel_upload_parts(file_id);",
     )?;
     Ok(())
 }

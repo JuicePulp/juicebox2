@@ -9,7 +9,7 @@ pub fn cleanup_ephemeral_data(
     feedback_cutoff: i64,
 ) -> rusqlite::Result<usize> {
     let tx = conn.unchecked_transaction()?;
-    let mut deleted = tx.execute("DELETE FROM sessions WHERE expires_at <= ?1", params![now])?;
+    let mut deleted = super::sessions::cleanup_unused_sessions(&tx, now)?;
     deleted += tx.execute(
         "DELETE FROM pairing_codes WHERE used != 0 OR expires_at <= ?1",
         params![now],

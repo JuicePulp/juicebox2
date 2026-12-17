@@ -1,6 +1,4 @@
-format_code_in_doc_comments = true
-imports_granularity         = "Crate"
-group_imports               = "StdExternalCrate"
-wrap_comments               = true
-comment_width               = 80
-normalize_comments          = true
+# Stable-only options: nightly-only keys (wrap_comments, imports_granularity,
+# group_imports, ...) are silently ignored on stable rustfmt and only produce
+# warnings, so they are intentionally not set here.
+edition = "2024"

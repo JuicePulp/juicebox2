@@ -620,7 +620,10 @@ mod tests {
             send_window: u64::MAX,
         }
         .sanitized();
-        assert_eq!(sanitized.max_concurrent_bidi_streams, MAX_CONCURRENT_STREAMS);
+        assert_eq!(
+            sanitized.max_concurrent_bidi_streams,
+            MAX_CONCURRENT_STREAMS
+        );
         assert_eq!(sanitized.max_concurrent_uni_streams, MAX_CONCURRENT_STREAMS);
         assert_eq!(sanitized.stream_receive_window, MAX_TRANSPORT_WINDOW);
         assert_eq!(sanitized.receive_window, MAX_TRANSPORT_WINDOW);

@@ -378,7 +378,10 @@ fn component_embed_payload(
             "content": format!("```\n{}\n```", truncate_chars(snippet, 1000)),
         }));
     }
-    if embed_gallery_supported(page.kind, &page.extension) && media_url_usable(abs_raw) && media_embeddable(page) {
+    if embed_gallery_supported(page.kind, &page.extension)
+        && media_url_usable(abs_raw)
+        && media_embeddable(page)
+    {
         let mut item = serde_json::json!({ "media": { "url": abs_raw } });
         if let Some(author) = page.author.as_deref() {
             item["description"] = serde_json::Value::String(truncate_chars(author, 80));
@@ -463,12 +466,16 @@ fn compact_component_embed(
     with_buttons: bool,
 ) -> serde_json::Value {
     let name = truncate_chars(&page.display_name, 40);
-    let meta = truncate_chars(&format!("{} - {}", kind_label(page.kind), page.size_label), 60);
+    let meta = truncate_chars(
+        &format!("{} - {}", kind_label(page.kind), page.size_label),
+        60,
+    );
     let mut container = vec![serde_json::json!({
         "type": 10,
         "content": format!("## [{name}]({abs_page})\n{meta}"),
     })];
-    let media_url = if embed_gallery_supported(page.kind, &page.extension) && media_embeddable(page) {
+    let media_url = if embed_gallery_supported(page.kind, &page.extension) && media_embeddable(page)
+    {
         Some(abs_raw)
     } else if page.kind == PreviewKind::Audio {
         audio_video_url
@@ -514,12 +521,20 @@ fn component_embed_script(
     let mut serialized = json_script_payload(&payload);
     if serialized.len() > COMPONENT_EMBED_MAX_BYTES {
         // Over budget: keep the media gallery and buttons, trim the text.
-        payload = compact_component_embed(page, abs_raw, abs_page, abs_download, audio_video_url, true);
+        payload =
+            compact_component_embed(page, abs_raw, abs_page, abs_download, audio_video_url, true);
         serialized = json_script_payload(&payload);
     }
     if serialized.len() > COMPONENT_EMBED_MAX_BYTES {
         // Still over: buttons cost more than the image is worth losing.
-        payload = compact_component_embed(page, abs_raw, abs_page, abs_download, audio_video_url, false);
+        payload = compact_component_embed(
+            page,
+            abs_raw,
+            abs_page,
+            abs_download,
+            audio_video_url,
+            false,
+        );
         serialized = json_script_payload(&payload);
     }
     if serialized.len() > COMPONENT_EMBED_MAX_BYTES {
@@ -1442,6 +1457,7 @@ async fn zip_entry_preview(
             let text_head = if kind == PreviewKind::Text {
                 super::zip_entry::read_entry_head(&state, id, &meta, &entry, TEXT_PREVIEW_MAX_BYTES)
                     .await
+                    .map(|(head, size, enc)| (escape_html(&head), size, enc))
             } else {
                 None
             };
@@ -2164,7 +2180,11 @@ mod tests {
         let body = script[body_start..body_end].trim();
         let parsed: serde_json::Value =
             serde_json::from_str(body).expect("component payload stays valid JSON");
-        assert!(body.len() <= COMPONENT_EMBED_MAX_BYTES, "payload {} bytes", body.len());
+        assert!(
+            body.len() <= COMPONENT_EMBED_MAX_BYTES,
+            "payload {} bytes",
+            body.len()
+        );
         assert!(
             parsed.to_string().contains(&long_raw),
             "over-budget payload must keep the media gallery image"

@@ -82,6 +82,32 @@ pub fn not_found_html() -> (StatusCode, Html<String>) {
     )
 }
 
+/// The expired-file fallback page, but with a 200 status for link-preview
+/// crawlers: Discord only unfurls 2xx responses, and this page is exactly what
+/// an expired link should show there. Everyone else still gets an honest 404.
+pub fn not_found_html_for(user_agent: Option<&str>) -> (StatusCode, Html<String>) {
+    const PREVIEW_AGENTS: [&str; 6] = [
+        "discordbot",
+        "twitterbot",
+        "telegrambot",
+        "slackbot",
+        "facebookexternalhit",
+        "whatsapp",
+    ];
+    let is_preview = user_agent.is_some_and(|ua| {
+        let ua = ua.to_ascii_lowercase();
+        PREVIEW_AGENTS.iter().any(|token| ua.contains(token))
+    });
+    (
+        if is_preview {
+            StatusCode::OK
+        } else {
+            StatusCode::NOT_FOUND
+        },
+        Html(NOT_FOUND_HTML_TEMPLATE.to_string()),
+    )
+}
+
 pub fn frozen_html() -> (StatusCode, Html<String>) {
     (
         StatusCode::UNAVAILABLE_FOR_LEGAL_REASONS,

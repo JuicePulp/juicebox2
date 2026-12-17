@@ -4,8 +4,20 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
-  <title>Juicehost 404</title>
+  <title>File expired - Juicebox</title>
   <link rel="icon" type="image/png" href="/favicon.ico">
+  <!-- Fallback embed for expired / vanished files. Absolute URL: this page is
+       served from several hosts. -->
+  <meta property="og:title" content="This file has expired">
+  <meta property="og:description" content="The link is no longer available. Files on Juicebox expire after their retention period.">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="https://f.juicey.dev/v/IgwUeoHV.png">
+  <meta property="og:image:alt" content="Expired file">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://f.juicey.dev/v/IgwUeoHV.png">
+  <script id="discord:component-embed" type="application/json">
+{"component":{"type":17,"accent_color":16091190,"components":[{"type":10,"content":"## This file has expired\nThe link is no longer available. Files on Juicebox expire after their retention period."},{"type":12,"items":[{"media":{"url":"https://f.juicey.dev/v/IgwUeoHV.png"},"description":"Expired file"}]}]}}
+  </script>
   <style>
     *{margin:0;padding:0;box-sizing:border-box}
     body{
@@ -19,7 +31,7 @@
       padding:1.5rem;
     }
     .wrap{text-align:center;max-width:28rem}
-    .emoji{font-size:3rem;margin-bottom:1rem;line-height:1}
+    .art{width:9rem;height:9rem;margin:0 auto 1.25rem;display:block;border-radius:1rem;object-fit:cover}
     h1{
       font-size:1.5rem;
       color:#f5edea;
@@ -48,7 +60,7 @@
 </head>
 <body>
   <div class="wrap">
-    <div class="emoji">:/</div>
+    <img class="art" src="https://f.juicey.dev/v/IgwUeoHV.png" alt="" width="144" height="144">
     <h1>hmm, that&rsquo;s gone.</h1>
     <p>Seems like this file has either expired or never existed. Nothing to see here really.</p>
     <a class="back" href="/">go back home</a>

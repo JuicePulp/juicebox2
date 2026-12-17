@@ -204,6 +204,14 @@ async fn serve_not_found() {
     let state = test_state(dir.path()).await;
     let app = build_router(state);
 
+    // Link-preview crawlers get a 200 with the expired-file fallback embed so
+    // Discord can unfurl it; ordinary clients keep the 404 below.
+    let (status, _, body) = get_bare(&app, "/f/nonexistent", Some("Discordbot/2.0")).await;
+    assert_eq!(status, StatusCode::OK);
+    let page = String::from_utf8_lossy(&body);
+    assert!(page.contains("og:image"));
+    assert!(page.contains("discord:component-embed"));
+
     let resp = app
         .oneshot(
             Request::builder()

@@ -226,8 +226,7 @@ pub async fn direct_upload_complete_handler(
     headers: HeaderMap,
     Json(body): Json<DirectUploadCompleteRequest>,
 ) -> Result<Response, AppError> {
-    let content_sha256 =
-        super::ticket::requested_content_sha256(&headers, body.sha256.as_deref())?;
+    let content_sha256 = super::ticket::requested_content_sha256(&headers, body.sha256.as_deref())?;
     let file = verify_ticket_and_ownership(
         &state,
         &body.ticket,
@@ -280,10 +279,8 @@ pub async fn direct_upload_complete_handler(
     .await?;
 
     if let Some(sha256) = content_sha256 {
-        crate::db::record_owned_content_index_best_effort(
-            &state, &user_id, &sha256, &completed.id,
-        )
-        .await;
+        crate::db::record_owned_content_index_best_effort(&state, &user_id, &sha256, &completed.id)
+            .await;
     }
 
     Ok(upload_json_response(&state, &completed, true, &headers))

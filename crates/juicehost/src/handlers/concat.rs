@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use axum::{extract::State, http::HeaderMap, response::Json};
 
-use super::common::required_file_capability;
+use super::common::required_concat_capability;
 use crate::{error::JuicehostError, state::AppState, storage::valid_component as is_valid_id};
 
 #[derive(serde::Deserialize)]
@@ -72,13 +72,13 @@ pub async fn concat_files(
         .try_acquire_owned()
         .map_err(|_| JuicehostError::ServiceUnavailable)?;
 
-    let capability = required_file_capability(&headers, state.api_key_configured(), |key| {
-        state.api_key_valid(key)
-    })?;
+    // Even with a valid shared API key, concat must prove access to every
+    // source part: the capability is checked against each one by storage.
+    let capability = required_concat_capability(&headers)?;
 
     state
         .storage
-        .concat(&target_id, &filename, &parts, capability.as_deref())
+        .concat(&target_id, &filename, &parts, Some(&capability))
         .await
         .map_err(JuicehostError::from)?;
 
