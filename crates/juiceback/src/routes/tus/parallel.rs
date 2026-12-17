@@ -256,13 +256,8 @@ pub(crate) async fn finalize_concat(
     // whole-file hash (sent with each part finalize). Registration re-checks
     // liveness and ownership.
     if let Some(sha256) = content_sha256 {
-        db::record_owned_content_index_best_effort(
-            state,
-            &owner_for_index,
-            &sha256,
-            &record.id,
-        )
-        .await;
+        db::record_owned_content_index_best_effort(state, &owner_for_index, &sha256, &record.id)
+            .await;
     }
 
     Ok(
@@ -318,9 +313,15 @@ pub(crate) async fn complete_parallel_part(
             // The guard releases `finalizing` if this future is dropped while
             // the concat is in flight, so a cancelled PATCH stays retryable.
             let mut guard = FinalizeGuard::new(&state.part_sessions, session_id);
-            let result =
-                finalize_concat(state, &meta, session_id, &part_ids, full_size, content_sha256)
-                    .await;
+            let result = finalize_concat(
+                state,
+                &meta,
+                session_id,
+                &part_ids,
+                full_size,
+                content_sha256,
+            )
+            .await;
             match result {
                 Ok(value) => {
                     cleanup_finalized_parts(state, session_id, &part_tus_ids);

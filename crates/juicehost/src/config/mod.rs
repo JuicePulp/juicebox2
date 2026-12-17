@@ -734,7 +734,7 @@ mod tests {
     #[test]
     fn limits_default_leaves_room_for_parallel_uploads() {
         // juiceback allows 64 parallel TUS parts and concat takes one more.
-        assert!(default_max_concurrent_uploads() >= 64 + 1);
+        assert!(default_max_concurrent_uploads() > 64);
     }
 
     #[test]

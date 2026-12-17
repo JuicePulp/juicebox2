@@ -863,10 +863,7 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(
-            backend.get("merged").await.unwrap().data.as_ref(),
-            expected
-        );
+        assert_eq!(backend.get("merged").await.unwrap().data.as_ref(), expected);
         // Parts and the concat temp object are gone; only the target remains.
         assert_eq!(keys_under(&backend, "files").await, ["files/merged.bin"]);
     }

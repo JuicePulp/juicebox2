@@ -23,7 +23,7 @@ use super::{
     stats::{ViewerIp, report_file_hit},
 };
 use crate::{
-    error::{JuicehostError, StorageError, frozen_html, not_found_html, teapot_html},
+    error::{JuicehostError, StorageError, frozen_html, not_found_html_for, teapot_html},
     state::AppState,
     storage,
     storage::valid_component as is_valid_id,
@@ -692,7 +692,14 @@ pub(crate) async fn serve_file_inner(
                         .parse::<url::Url>()
                         .is_ok_and(|u| u.scheme() == "http" || u.scheme() == "https");
                     if !valid {
-                        return Ok(prevent_file_caching(not_found_html().into_response()));
+                        return Ok(prevent_file_caching(
+                            not_found_html_for(
+                                headers
+                                    .get(header::USER_AGENT)
+                                    .and_then(|v| v.to_str().ok()),
+                            )
+                            .into_response(),
+                        ));
                     }
                     return Response::builder()
                         .status(StatusCode::MOVED_PERMANENTLY)
@@ -703,7 +710,14 @@ pub(crate) async fn serve_file_inner(
                 }
             }
 
-            return Ok(prevent_file_caching(not_found_html().into_response()));
+            return Ok(prevent_file_caching(
+                not_found_html_for(
+                    headers
+                        .get(header::USER_AGENT)
+                        .and_then(|v| v.to_str().ok()),
+                )
+                .into_response(),
+            ));
         }
 
         Err(other) => return Err(JuicehostError::from(other)),

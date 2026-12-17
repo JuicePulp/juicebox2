@@ -41,6 +41,13 @@ pub(crate) fn required_file_capability(
         .map(Some)
 }
 
+/// Concat reads and deletes several IDs at once, so a shared API key alone is
+/// not enough: the caller must present the capability shared by every part.
+/// The storage layer verifies it against each source object.
+pub(crate) fn required_concat_capability(headers: &HeaderMap) -> Result<String, JuicehostError> {
+    optional_file_capability(headers).ok_or(JuicehostError::Unauthorized)
+}
+
 pub(crate) fn backend_request(state: &AppState, url: String) -> reqwest::RequestBuilder {
     let request = state.backend_client.get(url);
     if state.api_key.is_empty() {
@@ -372,6 +379,7 @@ mod tests {
 
     use super::{
         MAX_BODY_TOTAL_DEADLINE, RangeResult, effective_body_total, if_none_matches, parse_range,
+        required_concat_capability,
     };
 
     fn headers(value: &str) -> HeaderMap {
@@ -389,6 +397,17 @@ mod tests {
         assert!(if_none_matches(&headers("*"), etag));
         assert!(!if_none_matches(&headers("\"different\""), etag));
         assert!(!if_none_matches(&HeaderMap::new(), etag));
+    }
+
+    #[test]
+    fn concat_always_requires_a_capability_header() {
+        let mut headers = HeaderMap::new();
+        assert!(required_concat_capability(&headers).is_err());
+        headers.insert(
+            juiceproto::headers::FILE_CAPABILITY,
+            "cap-1".parse().unwrap(),
+        );
+        assert_eq!(required_concat_capability(&headers).unwrap(), "cap-1");
     }
 
     #[test]

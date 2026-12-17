@@ -1456,9 +1456,7 @@ fn owned_content_index_registration_matches_preflight_rules() {
     // Another user cannot register a file they do not own.
     assert!(!record_owned_content_index(&conn, "user-b", "reg-hash", "ci-reg", now).unwrap());
     // Expired files are refused at registration time, not just lookup time.
-    assert!(
-        !record_owned_content_index(&conn, "user-a", "reg-hash", "ci-reg", now + 600).unwrap()
-    );
+    assert!(!record_owned_content_index(&conn, "user-a", "reg-hash", "ci-reg", now + 600).unwrap());
     // Unknown ids are a no-op.
     assert!(!record_owned_content_index(&conn, "user-a", "reg-hash", "missing", now).unwrap());
 
@@ -1472,7 +1470,9 @@ fn owned_content_index_registration_matches_preflight_rules() {
     pending.status = FileRecord::STATUS_UPLOADING.into();
     insert_file(&conn, &pending).unwrap();
     add_client_file(&conn, "user-a", &pending).unwrap();
-    assert!(!record_owned_content_index(&conn, "user-a", "reg-hash", "ci-reg-pending", now).unwrap());
+    assert!(
+        !record_owned_content_index(&conn, "user-a", "reg-hash", "ci-reg-pending", now).unwrap()
+    );
 
     let peer = FileRecord::new_peer(
         "ci-reg-peer".into(),

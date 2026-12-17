@@ -45,7 +45,6 @@ pub use health::{
     announcement_handler, ban_snapshot_handler, ban_status_handler, config_handler, health_handler,
     ip_handler, validate_host_handler,
 };
-pub(crate) use identity::user_identity_middleware;
 pub use identity::{UserId, UserIdMissing};
 
 #[cfg(feature = "quic")]
@@ -227,6 +226,14 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             .unwrap(),
     );
 
+    // Session minting is capped per IP so a cookie-less loop cannot grow the
+    // sessions table faster than the cleanup sweep drains it.
+    let session_limiter = Arc::new(crate::mint_limiter::MintLimiter::new(
+        identity::SESSION_MINT_LIMIT,
+        identity::SESSION_MINT_WINDOW_SECS,
+        identity::SESSION_MINT_BURST,
+    ));
+
     {
         let governors = [
             Arc::clone(&upload_governor_conf),
@@ -235,6 +242,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             Arc::clone(&fetch_governor_conf),
             Arc::clone(&tus_data_governor_conf),
         ];
+        let session_limiter = Arc::clone(&session_limiter);
         // Governors keep a bucket per client IP; sweep periodically to bound memory.
         tokio::spawn(async move {
             let mut ticker = tokio::time::interval(std::time::Duration::from_secs(120));
@@ -244,6 +252,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
                 for conf in &governors {
                     conf.limiter().retain_recent();
                 }
+                session_limiter.prune();
             }
         });
     }
@@ -448,6 +457,19 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .merge(fetch_services_route)
         .merge(presence_route)
         .merge(admin::admin_routes(&state.config.trusted_proxy_cidrs))
+        // Layers apply innermost first, so identity is added before the ban
+        // check: a banned client is rejected before any session insert.
+        .layer(middleware::from_fn({
+            let state = Arc::clone(&state);
+            let session_limiter = Arc::clone(&session_limiter);
+            move |req: Request<Body>, next: middleware::Next| {
+                let state = Arc::clone(&state);
+                let session_limiter = Arc::clone(&session_limiter);
+                async move {
+                    identity::user_identity_middleware(state, session_limiter, req, next).await
+                }
+            }
+        }))
         .layer(middleware::from_fn_with_state(
             Arc::clone(&state),
             ban_check_middleware,
@@ -455,10 +477,6 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .layer(middleware::from_fn_with_state(
             Arc::clone(&state),
             client_ip_middleware,
-        ))
-        .layer(middleware::from_fn_with_state(
-            Arc::clone(&state),
-            user_identity_middleware,
         ))
         .layer(middleware::from_fn(add_security_headers))
         .layer(middleware::from_fn(body_deadline))

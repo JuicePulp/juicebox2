@@ -177,10 +177,16 @@ pub async fn direct_parallel_reserve_handler(
         .unwrap_or_else(|| public_juicehost_url.trim_end_matches('/'));
     let mut parts = Vec::with_capacity(num_parts);
     let mut live_parts = Vec::with_capacity(num_parts);
+    let mut reserved_parts = Vec::with_capacity(num_parts);
     let mut part_offset = 0u64;
     for (i, part_size) in part_sizes.iter().enumerate() {
         let part_id = nanoid::nanoid!(8);
         live_parts.push((part_id.clone(), part_offset, *part_size));
+        reserved_parts.push(crate::db::ParallelUploadPart {
+            part_index: i,
+            part_id: part_id.clone(),
+            part_size: *part_size,
+        });
         part_offset = part_offset.saturating_add(*part_size);
         let ticket = mint_ticket(
             &state,
@@ -215,6 +221,15 @@ pub async fn direct_parallel_reserve_handler(
         now,
         ttl_secs,
     )?;
+
+    // Persist the issued set before returning it: completion trusts only this
+    // row set, never the caller's part list.
+    let parent_id = file_id.clone();
+    state
+        .db_call("insert_parallel_upload_parts", move |db| {
+            crate::db::insert_parallel_parts(db, &parent_id, &reserved_parts)
+        })
+        .await?;
 
     if let Err(error) = crate::storage_client::register_live_upload(
         &state,
@@ -264,8 +279,7 @@ pub async fn direct_parallel_complete_handler(
     headers: HeaderMap,
     Json(body): Json<DirectParallelCompleteRequest>,
 ) -> Result<Response, AppError> {
-    let content_sha256 =
-        super::ticket::requested_content_sha256(&headers, body.sha256.as_deref())?;
+    let content_sha256 = super::ticket::requested_content_sha256(&headers, body.sha256.as_deref())?;
     let file = verify_ticket_and_ownership(
         &state,
         &body.ticket,
@@ -278,6 +292,7 @@ pub async fn direct_parallel_complete_handler(
 
     let file_id = body.file_id;
     if file.status != FileRecord::STATUS_UPLOADING {
+        let cleanup_id = file_id.clone();
         let completed = crate::reservation::finish(
             &state,
             crate::reservation::FinishRequest {
@@ -291,9 +306,13 @@ pub async fn direct_parallel_complete_handler(
             crate::reservation::FinishPolicy::Idempotent,
         )
         .await?;
+        cleanup_parallel_parts(&state, cleanup_id).await;
         if let Some(sha256) = content_sha256.as_deref() {
             crate::db::record_owned_content_index_best_effort(
-                &state, &user_id, sha256, &completed.id,
+                &state,
+                &user_id,
+                sha256,
+                &completed.id,
             )
             .await;
         }
@@ -314,13 +333,44 @@ pub async fn direct_parallel_complete_handler(
         return Err(AppError::BadRequest("duplicate part id".into()));
     }
 
+    // The reservation is the only authority for which parts belong to this
+    // upload. The submitted list is matched against it (order-insensitive) but
+    // is never used as the concat input.
+    let reserved = {
+        let lookup = file_id.clone();
+        state
+            .db_call("get_parallel_upload_parts", move |db| {
+                crate::db::get_parallel_parts(db, &lookup)
+            })
+            .await?
+    };
+    if reserved.len() < 2 {
+        return Err(AppError::BadRequest("upload has no reserved parts".into()));
+    }
+    let mut submitted = body.part_ids.clone();
+    submitted.sort_unstable();
+    let mut reserved_ids: Vec<String> = reserved.iter().map(|part| part.part_id.clone()).collect();
+    reserved_ids.sort_unstable();
+    if submitted != reserved_ids {
+        return Err(AppError::BadRequest(
+            "part list does not match the reservation".into(),
+        ));
+    }
+
     let expected_size = file.size_bytes as u64;
+    let reserved_size: u64 = reserved.iter().map(|part| part.part_size).sum();
+    if reserved_size != expected_size {
+        return Err(AppError::BadRequest(
+            "reserved parts do not match the file size".into(),
+        ));
+    }
     let mut merged = stat_target_size(&state, &file).await? == Some(expected_size);
 
     if !merged {
-        let expected = direct_part_sizes(expected_size, body.part_ids.len());
-        let mut checked: Vec<String> = Vec::with_capacity(body.part_ids.len());
-        for (part_id, want) in body.part_ids.iter().zip(expected.iter()) {
+        let mut checked: Vec<String> = Vec::with_capacity(reserved.len());
+        for part in &reserved {
+            let part_id = &part.part_id;
+            let want = part.part_size;
             match crate::storage_client::stat_file_on_juicehost(
                 &state,
                 part_id,
@@ -330,7 +380,7 @@ pub async fn direct_parallel_complete_handler(
             .await
             .map_err(AppError::JuicehostUnreachable)?
             {
-                Some(stored) if stored == *want => checked.push(part_id.clone()),
+                Some(stored) if stored == want => checked.push(part_id.clone()),
                 Some(stored) => {
                     return Err(AppError::Conflict(format!(
                         "part {part_id} size mismatch: expected {want} bytes, got {stored}"
@@ -364,6 +414,7 @@ pub async fn direct_parallel_complete_handler(
         }
     }
 
+    let cleanup_id = file_id.clone();
     let completed = crate::reservation::finish(
         &state,
         crate::reservation::FinishRequest {
@@ -377,6 +428,7 @@ pub async fn direct_parallel_complete_handler(
         crate::reservation::FinishPolicy::Idempotent,
     )
     .await?;
+    cleanup_parallel_parts(&state, cleanup_id).await;
 
     if let Some(sha256) = content_sha256.as_deref() {
         crate::db::record_owned_content_index_best_effort(&state, &user_id, sha256, &completed.id)
@@ -384,6 +436,16 @@ pub async fn direct_parallel_complete_handler(
     }
 
     Ok(upload_json_response(&state, &completed, true, &headers))
+}
+
+/// Rows are only needed while the upload is pending; a failure here is not
+/// worth failing a completed upload over.
+async fn cleanup_parallel_parts(state: &Arc<AppState>, file_id: String) {
+    let _ = state
+        .db_call("delete_parallel_upload_parts", move |db| {
+            crate::db::delete_parallel_parts(db, &file_id)
+        })
+        .await;
 }
 
 async fn stat_target_size(
