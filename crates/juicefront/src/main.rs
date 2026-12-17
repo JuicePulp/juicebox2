@@ -147,6 +147,7 @@ fn main() {
             http: proxy::build_client(),
             config,
             host_cache: HashMap::new().into(),
+            host_nodes_cache: HashMap::new().into(),
             announcement_cache: HashMap::new().into(),
             github_cache: Mutex::new((None, String::new())),
             health_cache: Mutex::new(None),
@@ -241,6 +242,10 @@ fn main() {
             .route("/admin/files", get(handlers::admin_files))
             .route("/admin/bans", get(handlers::admin_bans))
             .route("/admin/hosters", get(handlers::admin_hosters))
+            .route(
+                "/admin/host-nodes/refresh",
+                post(handlers::refresh_host_nodes),
+            )
             .route("/admin/api-keys", get(handlers::admin_api_keys))
             .route("/admin/reports", get(handlers::admin_reports))
             .route("/admin/feedback", get(handlers::admin_feedback))

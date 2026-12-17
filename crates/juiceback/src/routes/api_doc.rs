@@ -1,15 +1,15 @@
 use utoipa::OpenApi;
 
 use crate::{
-    db::{BanRecord, FeedbackRecord, HostApiKeyRecord, HosterRecord, ReportRecord},
+    db::{BanRecord, FeedbackRecord, HostApiKeyRecord, HostNodeRecord, HosterRecord, ReportRecord},
     routes::{
         admin::{
             AdminApiKeysResponse, AdminBansResponse, AdminFeedbackEntry, AdminFeedbackResponse,
-            AdminFileEntry, AdminFilesResponse, AdminHostersResponse, AdminReportEntry,
-            AdminReportsResponse, AdminStatsOverview, AnnouncementRequest, AnnouncementResponse,
-            BanExportEntry, BanExportResponse, BanImportEntry, BanImportRequest, BanImportResponse,
-            BanIpRequest, CheckResponse, CreateApiKeyRequest, CreateApiKeyResponse,
-            HosterBanRequest, LoginRequest, LoginResponse,
+            AdminFileEntry, AdminFilesResponse, AdminHostNodesResponse, AdminHostersResponse,
+            AdminReportEntry, AdminReportsResponse, AdminStatsOverview, AnnouncementRequest,
+            AnnouncementResponse, BanExportEntry, BanExportResponse, BanImportEntry,
+            BanImportRequest, BanImportResponse, BanIpRequest, CheckResponse, CreateApiKeyRequest,
+            CreateApiKeyResponse, HostNodeRequest, HosterBanRequest, LoginRequest, LoginResponse,
         },
         api_keys::InternalApiKeysResponse,
         manage::{
@@ -75,6 +75,7 @@ use crate::{
         crate::routes::health::health_handler,
         crate::routes::health::config_handler,
         crate::routes::health::announcement_handler,
+        crate::routes::health::host_nodes_handler,
         crate::routes::health::validate_host_handler,
         crate::routes::health::ban_status_handler,
         crate::routes::noscript::report_submit_handler,
@@ -117,6 +118,10 @@ use crate::{
         crate::routes::admin::hosters::list_hosters_handler,
         crate::routes::admin::hosters::ban_hoster_handler,
         crate::routes::admin::hosters::unban_hoster_handler,
+        crate::routes::admin::host_nodes::list_host_nodes_handler,
+        crate::routes::admin::host_nodes::create_host_node_handler,
+        crate::routes::admin::host_nodes::update_host_node_handler,
+        crate::routes::admin::host_nodes::delete_host_node_handler,
         crate::routes::admin::api_keys::list_api_keys_handler,
         crate::routes::admin::api_keys::create_api_key_handler,
         crate::routes::admin::api_keys::revoke_api_key_handler,
@@ -163,6 +168,9 @@ use crate::{
         BanRecord,
         AdminHostersResponse,
         HosterRecord,
+        AdminHostNodesResponse,
+        HostNodeRequest,
+        HostNodeRecord,
         AdminApiKeysResponse,
         CreateApiKeyRequest,
         CreateApiKeyResponse,

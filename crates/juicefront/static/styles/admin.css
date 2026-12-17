@@ -162,6 +162,13 @@ tr.expired {
   outline: none;
   border-color: #ea580c;
 }
+.admin-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
 .btn {
   display: inline-block;
   padding: 0.35rem 0.75rem;

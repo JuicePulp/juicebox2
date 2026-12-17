@@ -11,6 +11,7 @@ use utoipa::ToSchema;
 use super::common::{AdminUser, ListParams};
 use crate::{db, error::AppError, state::AppState};
 
+/// `uploader_ip_hash` is the full ban hash; never the stored encrypted IP.
 #[derive(Serialize, ToSchema)]
 pub struct AdminFileEntry {
     pub id: String,
@@ -174,9 +175,7 @@ pub async fn list_files_handler(
                 &r.filename,
             );
 
-            let ip_hash = full_hash_by_id
-                .get(r.id.as_str())
-                .map(|h| crate::utils::truncate_hash(h).to_string());
+            let ip_hash = full_hash_by_id.get(r.id.as_str()).cloned();
             let uploader_geo = full_hash_by_id
                 .get(r.id.as_str())
                 .and_then(|h| geo_by_hash.get(h.as_str()))

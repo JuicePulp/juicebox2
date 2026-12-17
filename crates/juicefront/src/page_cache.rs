@@ -132,6 +132,12 @@ impl PageCache {
         Self::default()
     }
 
+    /// Drops every rendered page; used after content that appears on the
+    /// public pages changes.
+    pub fn clear(&self) {
+        self.entries.clear();
+    }
+
     fn get(&self, key: &str) -> Option<Arc<CachedPage>> {
         let fresh = {
             let entry = self.entries.get(key)?;
