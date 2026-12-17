@@ -3,6 +3,56 @@ use rusqlite::Connection;
 use super::*;
 
 #[test]
+fn host_nodes_are_seeded_and_crud_works() {
+    let conn = Connection::open_in_memory().unwrap();
+    init_db(&conn).unwrap();
+
+    let seeded = list_host_nodes(&conn).unwrap();
+    assert_eq!(seeded.len(), 3);
+    assert!(seeded.iter().all(|node| node.official && node.enabled));
+
+    let node = create_host_node(
+        &conn,
+        "Community-1",
+        "https://box.example.com",
+        "Europe",
+        "storage",
+        false,
+        true,
+    )
+    .unwrap();
+    assert!(!node.official);
+    assert!(host_node_url_exists(&conn, "https://box.example.com", None).unwrap());
+    assert!(!host_node_url_exists(&conn, "https://box.example.com", Some(node.id)).unwrap());
+
+    let updated = update_host_node(
+        &conn,
+        node.id,
+        "Community-2",
+        "https://box.example.com",
+        "Asia",
+        "router",
+        false,
+        false,
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(updated.name, "Community-2");
+    assert_eq!(updated.region, "Asia");
+    assert_eq!(updated.kind, "router");
+    assert!(!updated.enabled);
+    assert!(
+        list_enabled_host_nodes(&conn)
+            .unwrap()
+            .iter()
+            .all(|candidate| candidate.id != node.id)
+    );
+
+    assert!(delete_host_node(&conn, node.id).unwrap());
+    assert!(!delete_host_node(&conn, node.id).unwrap());
+}
+
+#[test]
 fn session_storage_uses_only_token_hash() {
     let conn = Connection::open_in_memory().unwrap();
     init_db(&conn).unwrap();

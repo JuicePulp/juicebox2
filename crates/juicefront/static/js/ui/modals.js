@@ -1,5 +1,3 @@
-import { JuiceboxPair } from "./pair.js"
-const { initPairModal } = JuiceboxPair;
 import { JuiceboxSounds } from "./sounds.js"
 const { playSound } = JuiceboxSounds;
 import { JuiceboxUploadTweaks } from "../upload/upload-tweaks.js"
@@ -381,15 +379,6 @@ const { announce, readCookie, writeCookie } = JuiceboxUtil;
   });
   init();
 })();
-
-function initPairOnReady() {
-  try {
-    initPairModal();
-  } catch (e) {}
-}
-
-document.addEventListener("DOMContentLoaded", initPairOnReady);
-initPairOnReady();
 
 /** Public API for JuiceboxModals. */
 export class JuiceboxModals {

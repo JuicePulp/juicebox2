@@ -3,7 +3,7 @@ use std::{collections::HashMap, net::IpAddr, sync::Mutex, time::Instant};
 use crate::{
     config::Config,
     page_cache::PageCache,
-    ssr::{announce::AnnouncementCache, ban::BanStatus, host::HostCache},
+    ssr::{announce::AnnouncementCache, ban::BanStatus, host::HostCache, hosts::HostNodesCache},
 };
 
 #[derive(Debug)]
@@ -11,6 +11,7 @@ pub struct AppState {
     pub config: Config,
     pub http: reqwest::Client,
     pub host_cache: HostCache,
+    pub host_nodes_cache: HostNodesCache,
     pub announcement_cache: AnnouncementCache,
     pub github_cache: Mutex<(Option<Instant>, String)>,
     pub health_cache: Mutex<Option<(Instant, bool)>>,

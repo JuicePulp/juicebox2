@@ -14,6 +14,7 @@ pub mod bans;
 pub mod common;
 pub mod feedback;
 pub mod files;
+pub mod host_nodes;
 pub mod hosters;
 pub mod reports;
 pub mod stats;
@@ -40,6 +41,10 @@ pub use feedback::{
 pub use files::{
     AdminFileEntry, AdminFilesResponse, cool_file_handler, delete_file_handler,
     freeze_file_handler, list_files_handler, unfreeze_file_handler, warm_file_handler,
+};
+pub use host_nodes::{
+    AdminHostNodesResponse, HostNodeRequest, create_host_node_handler, delete_host_node_handler,
+    list_host_nodes_handler, update_host_node_handler,
 };
 pub use hosters::{
     AdminHostersResponse, HosterBanRequest, ban_hoster_handler, list_hosters_handler,
@@ -166,6 +171,14 @@ pub fn admin_routes(trusted_proxy_cidrs: &[juiceutils::proxy::IpCidr]) -> Router
         .route(
             "/api/admin/hosters/{host}/ban",
             axum::routing::post(ban_hoster_handler).delete(unban_hoster_handler),
+        )
+        .route(
+            "/api/admin/host-nodes",
+            axum::routing::get(list_host_nodes_handler).post(create_host_node_handler),
+        )
+        .route(
+            "/api/admin/host-nodes/{id}",
+            axum::routing::put(update_host_node_handler).delete(delete_host_node_handler),
         )
         .route(
             "/api/admin/api-keys",

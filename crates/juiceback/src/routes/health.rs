@@ -270,6 +270,28 @@ pub async fn announcement_handler(State(state): State<Arc<AppState>>) -> Json<se
     }
 }
 
+/// Only enabled nodes; used by juicefront to render the upload host picker.
+#[utoipa::path(
+    get,
+    path = "/api/hosts",
+    responses(
+        (status = 200, description = "Enabled upload-picker nodes", body = Vec<crate::db::HostNodeRecord>),
+    ),
+    tag = "General",
+)]
+pub async fn host_nodes_handler(
+    State(state): State<Arc<AppState>>,
+) -> Json<Vec<crate::db::HostNodeRecord>> {
+    let nodes = state
+        .db_call(
+            "list_enabled_host_nodes",
+            crate::db::list_enabled_host_nodes,
+        )
+        .await
+        .unwrap_or_default();
+    Json(nodes)
+}
+
 /// Hashes the supplied IP and reports only its ban state.
 #[utoipa::path(
     get,

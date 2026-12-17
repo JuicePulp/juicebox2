@@ -75,7 +75,11 @@ const { publicFileInfo } = JuiceboxApi;
                 "<td>" + (f.encrypted ? "Yes" : (f.protected ? "Locked" : "No")) + "</td>" +
                 "<td>" +
                     (f.uploader_ip_hash
-                        ? '<a href="#" data-ban-trigger data-ban-hash="' + esc(f.uploader_ip_hash) + '">' + esc(f.uploader_ip_hash) + "</a>"
+                        ? (function () {
+                            var hash = f.uploader_ip_hash;
+                            var shortHash = hash.length > 12 ? hash.slice(0, 12) : hash;
+                            return '<a href="#" data-ban-trigger data-ban-hash="' + esc(hash) + '" title="' + esc(hash) + '">' + esc(shortHash) + "</a>";
+                        })()
                         : "???") +
                     (f.uploader_geo ? '<br><span class="tier-standard">' + esc(f.uploader_geo) + "</span>" : "") +
                 "</td>" +

@@ -1,7 +1,31 @@
-
-<h1>Known Hosters</h1>
+<h1>Host Nodes &amp; Known Hosters</h1>
 <p><a href="/admin">Back to Admin Panel</a></p>
+
+<h2>Host Nodes</h2>
+<p>Nodes shown in the upload host picker. Official nodes appear under "Official nodes", the rest under "Community nodes". Disabled nodes are hidden. This list controls the picker; automatic upload routing still uses juicerouter's <code>[regions.public_juicehosts]</code> config.</p>
+<form id="host-node-form" class="admin-toolbar">
+<input type="hidden" id="hn-id" value="">
+<input type="text" id="hn-name" placeholder="Name (e.g. Europe-3)" aria-label="Node name" maxlength="64" required>
+<input type="text" id="hn-url" placeholder="https://f-example.juicey.dev" aria-label="Node URL" required>
+<input type="text" id="hn-region" placeholder="Region (e.g. Europe)" aria-label="Node region" maxlength="64">
+<select id="hn-kind" aria-label="Node kind">
+<option value="storage">storage</option>
+<option value="router">router</option>
+</select>
+<select id="hn-official" aria-label="Node visibility">
+<option value="1">Official</option>
+<option value="0">Community</option>
+</select>
+<label class="admin-check"><input type="checkbox" id="hn-enabled" checked> Enabled</label>
+<button class="btn btn-primary" id="hn-save" type="submit">Add node</button>
+<button class="btn" id="hn-cancel" type="button" hidden>Cancel</button>
+</form>
+<div id="host-nodes-list"><p>Loading...</p></div>
+<div class="admin-status" id="host-nodes-status"></div>
+
 <br>
+<hr>
+<h2>Known Hosters</h2>
 <div class="admin-toolbar">
 <input type="text" id="search-input" placeholder="Search host, status, error, ban reason..." aria-label="Search host, status, error, ban reason...">
 <select id="sort-select">

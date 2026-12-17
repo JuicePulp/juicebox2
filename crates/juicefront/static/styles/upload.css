@@ -1934,6 +1934,7 @@ html[data-banned] .upload-tabs {
 }
 .pair-section { text-align: center; padding: 1rem 0; }
 .pair-hint { color: var(--juice-400); margin-bottom: 1rem; }
+.pair-hint:last-child { margin-bottom: 0; }
 .pair-code-display { margin-top: 1rem; }
 .pair-code {
   display: flex;

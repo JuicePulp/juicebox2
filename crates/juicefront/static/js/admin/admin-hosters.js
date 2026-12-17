@@ -4,6 +4,191 @@ const { esc } = JuiceboxUtil;
     var allHosters = [];
     var displayedCount = 0;
     var currentTotal = 0;
+    var allNodes = [];
+
+    function attr(value) {
+        return esc(value).replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+    }
+
+    function nodeStatus(message) {
+        var el = document.getElementById("host-nodes-status");
+        if (el) el.textContent = message || "";
+    }
+
+    function resetNodeForm() {
+        document.getElementById("hn-id").value = "";
+        document.getElementById("hn-name").value = "";
+        document.getElementById("hn-url").value = "";
+        document.getElementById("hn-region").value = "";
+        document.getElementById("hn-kind").value = "storage";
+        document.getElementById("hn-official").value = "1";
+        document.getElementById("hn-enabled").checked = true;
+        document.getElementById("hn-save").textContent = "Add node";
+        document.getElementById("hn-cancel").hidden = true;
+    }
+
+    function fillNodeForm(node) {
+        document.getElementById("hn-id").value = String(node.id);
+        document.getElementById("hn-name").value = node.name;
+        document.getElementById("hn-url").value = node.url;
+        document.getElementById("hn-region").value = node.region || "";
+        document.getElementById("hn-kind").value = node.kind === "router" ? "router" : "storage";
+        document.getElementById("hn-official").value = node.official ? "1" : "0";
+        document.getElementById("hn-enabled").checked = !!node.enabled;
+        document.getElementById("hn-save").textContent = "Save node";
+        document.getElementById("hn-cancel").hidden = false;
+        document.getElementById("hn-name").focus();
+    }
+
+    function renderNodes() {
+        var listEl = document.getElementById("host-nodes-list");
+        if (!listEl) return;
+        if (!allNodes.length) {
+            listEl.innerHTML = "<p>No host nodes configured. The picker falls back to the built-in defaults.</p>";
+            nodeStatus("");
+            return;
+        }
+        var html = '<div class="table-wrap"><table>' +
+            "<thead><tr>" +
+            "<th>Name</th><th>URL</th><th>Region</th><th>Kind</th><th>Visibility</th><th>Enabled</th><th>Actions</th>" +
+            "</tr></thead><tbody>";
+        for (var i = 0; i < allNodes.length; i++) {
+            var n = allNodes[i];
+            html +=
+                "<tr>" +
+                "<td>" + esc(n.name) + "</td>" +
+                "<td>" + esc(n.url) + "</td>" +
+                "<td>" + esc(n.region || "-") + "</td>" +
+                "<td>" + esc(n.kind) + "</td>" +
+                "<td>" + (n.official ? "Official" : "Community") + "</td>" +
+                "<td>" + (n.enabled ? "yes" : "no") + "</td>" +
+                '<td nowrap><a href="#" data-node-edit="' + attr(n.id) + '">Edit</a>' +
+                ' | <a href="#" data-node-toggle="' + attr(n.id) + '">' +
+                (n.enabled ? "Disable" : "Enable") + "</a>" +
+                ' | <a href="#" data-node-delete="' + attr(n.id) + '">Delete</a></td>' +
+                "</tr>";
+        }
+        listEl.innerHTML = html + "</tbody></table></div>";
+        nodeStatus(allNodes.length + " host node" + (allNodes.length !== 1 ? "s" : ""));
+    }
+
+    function findNode(id) {
+        for (var i = 0; i < allNodes.length; i++) {
+            if (String(allNodes[i].id) === String(id)) return allNodes[i];
+        }
+        return null;
+    }
+
+    /** Drops juicefront's node-list cache so picker changes appear immediately. */
+    async function refreshHostCache() {
+        try {
+            await fetch("/admin/host-nodes/refresh", { method: "POST" });
+        } catch (e) {}
+    }
+
+    async function loadHostNodes() {
+        var listEl = document.getElementById("host-nodes-list");
+        if (!listEl) return;
+        try {
+            var res = await fetch("/api/admin/host-nodes");
+            if (!res.ok) {
+                listEl.innerHTML = res.status === 401
+                    ? '<p>Not authenticated. <a href="/admin/login">Login</a></p>'
+                    : "<p>Error: " + res.status + "</p>";
+                return;
+            }
+            var data = await res.json();
+            allNodes = data.items || [];
+            renderNodes();
+        } catch (e) {
+            listEl.innerHTML = "<p>Failed to load host nodes.</p>";
+        }
+    }
+
+    async function saveHostNode(event) {
+        event.preventDefault();
+        var id = document.getElementById("hn-id").value;
+        var payload = {
+            name: document.getElementById("hn-name").value.trim(),
+            url: document.getElementById("hn-url").value.trim(),
+            region: document.getElementById("hn-region").value.trim(),
+            kind: document.getElementById("hn-kind").value,
+            official: document.getElementById("hn-official").value === "1",
+            enabled: document.getElementById("hn-enabled").checked,
+        };
+        if (!payload.name || !payload.url) {
+            nodeStatus("Name and URL are required.");
+            return;
+        }
+        nodeStatus("Saving...");
+        try {
+            var res = await fetch(id ? "/api/admin/host-nodes/" + encodeURIComponent(id) : "/api/admin/host-nodes", {
+                method: id ? "PUT" : "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(payload),
+            });
+            if (res.ok) {
+                resetNodeForm();
+                await refreshHostCache();
+                await loadHostNodes();
+                nodeStatus(id ? "Node updated. Changes are live." : "Node added. Changes are live.");
+            } else {
+                var body = await res.text();
+                nodeStatus("Save failed: " + (body || res.status));
+            }
+        } catch (e) {
+            nodeStatus("Save failed: " + e.message);
+        }
+    }
+
+    async function toggleHostNode(id) {
+        var node = findNode(id);
+        if (!node) return;
+        var payload = {
+            name: node.name,
+            url: node.url,
+            region: node.region || "",
+            kind: node.kind,
+            official: !!node.official,
+            enabled: !node.enabled,
+        };
+        try {
+            var res = await fetch("/api/admin/host-nodes/" + encodeURIComponent(id), {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(payload),
+            });
+            if (res.ok) {
+                await refreshHostCache();
+                await loadHostNodes();
+                nodeStatus(payload.enabled ? "Node enabled." : "Node disabled.");
+            } else {
+                var body = await res.text();
+                alert("Update failed: " + (body || res.status));
+            }
+        } catch (e) {
+            alert("Update failed: " + e.message);
+        }
+    }
+
+    async function deleteHostNode(id) {
+        var node = findNode(id);
+        if (!node) return;
+        if (!confirm("Delete host node " + node.name + " (" + node.url + ")?")) return;
+        try {
+            var res = await fetch("/api/admin/host-nodes/" + encodeURIComponent(id), { method: "DELETE" });
+            if (res.status === 204 || res.ok) {
+                await refreshHostCache();
+                await loadHostNodes();
+                nodeStatus("Node deleted.");
+            } else {
+                var body = await res.text();
+                alert("Delete failed: " + (body || res.status));
+            }
+        } catch (e) {
+            alert("Delete failed: " + e.message);
+        }
+    }
 
     function formatTime(sec) {
         if (!sec) return "-";
@@ -186,6 +371,32 @@ const { esc } = JuiceboxUtil;
         var listEl = document.getElementById("hosters-list");
         if (!listEl) return;
 
+        var nodeList = document.getElementById("host-nodes-list");
+        if (nodeList) {
+            nodeList.addEventListener("click", function (e) {
+                var editLink = e.target.closest("[data-node-edit]");
+                if (editLink) {
+                    e.preventDefault();
+                    var node = findNode(editLink.getAttribute("data-node-edit"));
+                    if (node) fillNodeForm(node);
+                    return;
+                }
+                var toggleLink = e.target.closest("[data-node-toggle]");
+                if (toggleLink) {
+                    e.preventDefault();
+                    toggleHostNode(toggleLink.getAttribute("data-node-toggle"));
+                    return;
+                }
+                var deleteLink = e.target.closest("[data-node-delete]");
+                if (deleteLink) {
+                    e.preventDefault();
+                    deleteHostNode(deleteLink.getAttribute("data-node-delete"));
+                }
+            });
+            document.getElementById("host-node-form").addEventListener("submit", saveHostNode);
+            document.getElementById("hn-cancel").addEventListener("click", resetNodeForm);
+        }
+
         listEl.addEventListener("click", function (e) {
             var banLink = e.target.closest("[data-ban-link]");
             if (banLink) {
@@ -210,6 +421,7 @@ const { esc } = JuiceboxUtil;
         document.getElementById("dir-select").addEventListener("change", doSearch);
 
         await doSearch();
+        await loadHostNodes();
     }
 
     init();

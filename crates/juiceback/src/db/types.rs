@@ -67,6 +67,21 @@ pub struct HosterRecord {
     pub banned_at: Option<i64>,
 }
 
+/// A node offered in the upload host picker. `official` separates first-party
+/// infrastructure from community-run nodes.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct HostNodeRecord {
+    pub id: i64,
+    pub name: String,
+    pub url: String,
+    pub region: String,
+    pub kind: String,
+    pub official: bool,
+    pub enabled: bool,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
 /// Admin-managed key for juicehost's internal API. The secret itself is only
 /// shown once at creation; `key_prefix` identifies it afterwards.
 #[derive(Debug, Clone, Serialize, ToSchema)]

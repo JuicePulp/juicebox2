@@ -42,7 +42,7 @@ pub mod upload;
 pub(crate) use health::openapi_json_handler;
 pub use health::{
     announcement_handler, ban_snapshot_handler, ban_status_handler, config_handler, health_handler,
-    ip_handler, validate_host_handler,
+    host_nodes_handler, ip_handler, validate_host_handler,
 };
 pub use identity::{UserId, UserIdMissing};
 
@@ -394,6 +394,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/config", get(config_handler))
         .route("/api/fetch/{job_id}", get(fetch::fetch_status_handler))
         .route("/api/announcement", get(announcement_handler))
+        .route("/api/hosts", get(host_nodes_handler))
         .route("/api/ban-status", get(ban_status_handler))
         .route("/api/openapi.json", get(openapi_json_handler))
         .route("/api/device", get(pairing::list_devices_handler))

@@ -310,7 +310,7 @@ fn modals_html(
         encoded_url: i18n::pct_encode(url_href),
         encoded_text: i18n::pct_encode(&cx.tv("share.check_out", "url", url_href)),
         share_check_empty: i18n::pct_encode(&cx.tv("share.check_out", "url", "")),
-        selector_href: format!("{}#host-selector-modal", cx.prefix()),
+        selector_href: format!("{}#hst", cx.prefix()),
         blocked_text,
         shortcuts: vec![
             shortcut("shortcuts.file_picker", &["Ctrl", "U"]),
@@ -1151,7 +1151,23 @@ pub async fn index(
 
     let saved = host::read_cookie_host(headers.get("cookie").and_then(|value| value.to_str().ok()))
         .unwrap_or_default();
-    let official: Vec<HostRow> = hosts::official_nodes()
+    let (host_nodes_official, host_nodes_community) = match hosts::fetch_nodes(&state).await {
+        Some(nodes) => {
+            let mut official = Vec::new();
+            let mut community = Vec::new();
+            for node in nodes {
+                if node.official {
+                    official.push(node);
+                } else {
+                    community.push(node);
+                }
+            }
+            (official, community)
+        }
+        // Backend unreachable: keep the legacy defaults plus env overrides.
+        None => (hosts::official_nodes(), hosts::unofficial_nodes()),
+    };
+    let official: Vec<HostRow> = host_nodes_official
         .into_iter()
         .map(|node| HostRow {
             selected: node.url == saved,
@@ -1161,7 +1177,7 @@ pub async fn index(
             kind: node.kind,
         })
         .collect();
-    let unofficial: Vec<HostRow> = hosts::unofficial_nodes()
+    let unofficial: Vec<HostRow> = host_nodes_community
         .into_iter()
         .map(|node| HostRow {
             selected: node.url == saved,
@@ -2280,7 +2296,7 @@ const ADMIN_BANS: AdminPage = AdminPage {
 
 const ADMIN_HOSTERS: AdminPage = AdminPage {
     page: "hosters",
-    title: "Hosters - Admin - Juicebox",
+    title: "Host Nodes & Hosters - Admin - Juicebox",
     scripts: &["/static/js/admin/admin-hosters.js"],
 };
 
@@ -2345,6 +2361,16 @@ pub async fn admin_bans() -> Response<Body> {
 
 pub async fn admin_hosters() -> Response<Body> {
     admin_html(ADMIN_HOSTERS)
+}
+
+/// Clears the cached host-node list so picker edits apply immediately.
+/// The admin guard middleware protects this route.
+pub async fn refresh_host_nodes(State(state): State<Arc<AppState>>) -> StatusCode {
+    if let Ok(mut cache) = state.host_nodes_cache.lock() {
+        cache.clear();
+    }
+    state.page_cache.clear();
+    StatusCode::NO_CONTENT
 }
 
 pub async fn admin_api_keys() -> Response<Body> {

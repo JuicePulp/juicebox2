@@ -27,17 +27,12 @@ pub fn more_menu_items(locale: &str) -> Vec<MenuEntry> {
         }),
     };
     vec![
-        entry(
-            "#shortcuts-modal".to_owned(),
-            "command",
-            "nav.shortcuts",
-            true,
-        ),
+        entry("#kbd".to_owned(), "command", "nav.shortcuts", true),
         entry(i18n::lp(locale, "/docs"), "notebook", "nav.docs", false),
         entry(i18n::lp(locale, "/faq"), "circle-help", "nav.faq", false),
-        entry("#share-modal".to_owned(), "share", "nav.share", false),
-        entry("#pair-modal".to_owned(), "smartphone", "nav.pair_app", true),
-        entry("#language-modal".to_owned(), "globe", "nav.language", false),
+        entry("#shr".to_owned(), "share", "nav.share", false),
+        entry("#pr".to_owned(), "smartphone", "nav.pair_app", true),
+        entry("#lng".to_owned(), "globe", "nav.language", false),
         MenuEntry { item: None },
         entry(
             i18n::lp(locale, "/feedback"),

@@ -112,6 +112,6 @@ try {
 })();
 
 /** Public API for JuiceboxBoot. */
-export class JuiceboxBoot {
+class JuiceboxBoot {
 
 }

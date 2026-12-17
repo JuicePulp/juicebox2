@@ -68,28 +68,11 @@
 <a href="#!" data-cuelume-close data-cuelume-emphasis="subtle" class="mdlclose" aria-label="{{ cx.t("modal.close") }}"><span>{{ cx.icon("close", 24)|safe }}</span></a>
 </div>
 <div class="mdlbody">
-<div id="pair-not-paired" class="pair-section">
-<p class="pair-hint">{{ cx.t("pair.not_paired") }}</p>
-<button type="button" data-cuelume-tap id="pair-generate-btn" class="mdlbtn mdlbtn--primary">{{ cx.t("pair.generate_code") }}</button>
-<div id="pair-code-display" class="pair-code-display" hidden>
-<p>{{ cx.t("pair.instructions") }}</p>
-<button type="button" class="pair-code" id="pair-code-text" aria-label="Copy pairing code">
-<div class="pair-code__text-wrapper"><span class="pair-code__copied-text">Copied!</span><span class="pair-code__code">----</span></div>
-{{ cx.icon_c("copy", 24, "pair-code__copy-icon")|safe }}
-</button>
-<p class="pair-expires" id="pair-expires-text"></p>
+<div class="pair-section">
+<p class="pair-hint">A new app is in development, check again in Febuary</p>
 </div>
-</div>
-<div id="pair-paired" class="pair-section" hidden>
-<p class="pair-device-name" id="pair-device-name"></p>
-<p class="pair-paired-date" id="pair-paired-date"></p>
-<div id="pair-device-status" class="pair-device-status"><span id="pair-status-label" class="pair-status-label">Not Connected</span></div>
-<button type="button" data-cuelume-close data-cuelume-emphasis="strong" id="pair-unpair-btn" class="mdlbtn mdlbtn--danger">{{ cx.t("pair.unpair") }}</button>
-</div>
-<div id="pair-status" class="pair-status" hidden></div>
 </div>
 <div class="mdlfooter">
-<a href="{{ cx.lp("/download") }}" data-cuelume-navigate data-cuelume-emphasis="subtle" class="pair-download-link" target="_blank" rel="noopener">Download juicebox-plus</a>
 <a href="#!" data-cuelume-close data-cuelume-emphasis="subtle" class="mdlbtn mdlbtn--secondary">{{ cx.t("modal.done") }}</a>
 </div>
 </div>

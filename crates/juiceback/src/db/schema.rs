@@ -196,8 +196,8 @@ fn m18_fetch_jobs_total_bytes(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
-/// Peer rows need an owner device id and a liveness timestamp. Both columns are
-/// added defensively so existing databases migrate in place without a rewrite.
+/// Upload-picker nodes. The historical built-in official nodes are seeded once
+/// so existing installs keep their current list after upgrading.
 fn m19_host_nodes(conn: &Connection) -> Result<()> {
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS host_nodes (
