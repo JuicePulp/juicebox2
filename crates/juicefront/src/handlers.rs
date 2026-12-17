@@ -1397,7 +1397,7 @@ pub async fn files_rows_handler(
 }
 
 async fn server_files(state: &AppState, headers: &HeaderMap) -> Result<Vec<ServerFile>, ()> {
-    let Some(encoded) = cookie_value(headers, "jb_files") else {
+    let Some(encoded) = cookie_value(headers, "box_files") else {
         return Ok(Vec::new());
     };
     let Some(bytes) = base64url_decode(&encoded) else {

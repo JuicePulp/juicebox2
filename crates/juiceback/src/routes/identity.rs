@@ -81,12 +81,7 @@ pub(crate) async fn user_identity_middleware(
         None
     };
     let needs_cookie = user_id.is_none();
-    let user_id = user_id.unwrap_or_else(|| {
-        // Older deployments signed the user id in a cookie; adopt it so old uploads
-        // still match.
-        crate::auth::verify_legacy_user_cookie(req.headers(), &state.config.jwt_secret)
-            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string())
-    });
+    let user_id = user_id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     let new_token = if needs_cookie {
         let token = crate::auth::new_session_token();
         let hash = crate::auth::session_token_hash(&token);
@@ -123,8 +118,6 @@ pub(crate) async fn user_identity_middleware(
     } else {
         None
     };
-    let had_legacy =
-        crate::cookies::value(req.headers(), crate::auth::LEGACY_USER_COOKIE_NAME).is_some();
 
     req.extensions_mut().insert(UserId(user_id.clone()));
 
@@ -137,13 +130,6 @@ pub(crate) async fn user_identity_middleware(
                 .headers_mut()
                 .append(header::SET_COOKIE, header_val);
         }
-    }
-    if had_legacy
-        && let Ok(value) = HeaderValue::from_str(&crate::auth::clear_legacy_user_cookie(
-            state.config.secure_cookies,
-        ))
-    {
-        response.headers_mut().append(header::SET_COOKIE, value);
     }
 
     response

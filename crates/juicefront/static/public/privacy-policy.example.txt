@@ -8,9 +8,9 @@ This Privacy Policy explains what data [Instance Name] ("we," "us," "the Service
 
 When you upload a file, we store your IP address encrypted with AES-256-GCM and compute a separate HMAC hash for rate-limiting and abuse prevention. Administrators may decrypt the encrypted IP when required for abuse investigation or legal obligations. The HMAC hash is not reversible. Both the encrypted IP and the hash are deleted when the associated file expires, except where retained for active bans or legal requirements.
 
-We also set a cookie containing a deletion token, which lets you find and delete files you've uploaded during your session. This cookie is strictly necessary for that function, and it expires automatically when the associated file expires.
+We also set a cookie containing a deletion token, which lets you find and delete files you've uploaded during your session. This cookie is strictly necessary for that function, and it lasts up to 30 days or until you clear it.
 
-[Describe any analytics or third-party services you use, such as: "We use [provider] for basic aggregate analytics. This does not involve individual tracking or fingerprinting."]
+[Describe any analytics or third-party services you use, such as: "We use [provider] for basic aggregate analytics. This does not involve individual tracking or fingerprinting." If you look up approximate locations for IP addresses, name that provider, what is sent to it, and how long the results are kept.]
 
 Files you upload are stored so the Service can serve them via the link it generates. Files are deleted automatically according to the instance TTL configuration.
 

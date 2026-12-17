@@ -34,7 +34,7 @@ struct UnlockClaims {
 
 /// One cookie per file, so unlocking one file does not unlock another.
 fn unlock_cookie_name(id: &str) -> String {
-    format!("jb_unlock_{id}")
+    format!("box_unlock_{id}")
 }
 
 fn mint_unlock_token(jwt_secret: &str, file_id: &str, now: i64) -> Result<String, AppError> {

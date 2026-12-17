@@ -12,7 +12,7 @@ use utoipa::ToSchema;
 
 use crate::{db, error::AppError, notify, state::AppState, utils::ClientIp};
 
-const COOKIE_NAME: &str = "jb_files";
+const COOKIE_NAME: &str = "box_files";
 const COOKIE_MAX_AGE: i64 = 2_592_000;
 
 /// Oldest entries are evicted first to keep the cookie under header limits.
@@ -232,7 +232,7 @@ fn parse_file_cookie(header: &HeaderValue) -> Vec<FileCookieEntry> {
     let cookie_str = header.to_str().unwrap_or("");
     for part in cookie_str.split(';') {
         let part = part.trim();
-        if let Some(val) = part.strip_prefix("jb_files=")
+        if let Some(val) = part.strip_prefix("box_files=")
             && let Ok(bytes) = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(val)
             && let Ok(arr) = serde_json::from_slice::<Vec<FileCookieEntry>>(&bytes)
         {
@@ -286,7 +286,7 @@ fn cookie_header_value(val: &str, existing: &HeaderMap) -> HeaderValue {
         false,
         secure,
     ))
-    .unwrap_or_else(|_| HeaderValue::from_static("jb_files=; Path=/; Max-Age=0"))
+    .unwrap_or_else(|_| HeaderValue::from_static("box_files=; Path=/; Max-Age=0"))
 }
 
 /// Replaces the old id's entry so the cookie never points at a retired id.
@@ -391,7 +391,7 @@ mod tests {
     use super::*;
 
     fn read_cookie_value(value: &str) -> Vec<FileCookieEntry> {
-        let header = HeaderValue::from_str(&format!("jb_files={value}")).unwrap();
+        let header = HeaderValue::from_str(&format!("box_files={value}")).unwrap();
         parse_file_cookie(&header)
     }
 
@@ -448,7 +448,7 @@ mod tests {
         let val1 = build_file_cookie_value(&headers, &entry1);
         headers.insert(
             header::COOKIE,
-            HeaderValue::from_str(&format!("jb_files={val1}")).unwrap(),
+            HeaderValue::from_str(&format!("box_files={val1}")).unwrap(),
         );
 
         let entry2 = FileCookieEntry {
@@ -470,7 +470,7 @@ mod tests {
         let headers = HeaderMap::new();
         let hdr = file_cookie_header(&headers, &entry);
         let s = hdr.to_str().unwrap();
-        assert!(s.starts_with("jb_files="));
+        assert!(s.starts_with("box_files="));
         assert!(s.contains("Path=/"));
         assert!(s.contains("SameSite=Strict"));
     }
@@ -507,7 +507,7 @@ mod tests {
             val = build_file_cookie_value(&headers, &entry);
             headers.insert(
                 header::COOKIE,
-                HeaderValue::from_str(&format!("jb_files={val}")).unwrap(),
+                HeaderValue::from_str(&format!("box_files={val}")).unwrap(),
             );
         }
         let entries = read_cookie_value(&val);
@@ -530,7 +530,7 @@ mod tests {
             let val = build_file_cookie_value(&headers, &entry);
             headers.insert(
                 header::COOKIE,
-                HeaderValue::from_str(&format!("jb_files={val}")).unwrap(),
+                HeaderValue::from_str(&format!("box_files={val}")).unwrap(),
             );
         }
         let hdr = remove_file_cookie_header(&headers, "aaa");
