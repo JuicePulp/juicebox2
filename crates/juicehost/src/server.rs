@@ -331,8 +331,15 @@ pub fn build_router(state: Arc<AppState>) -> Router {
                         axum::http::header::HeaderName::from_static(
                             juiceproto::headers::FILE_CAPABILITY,
                         ),
-                        axum::http::header::HeaderName::from_static("upload-offset"),
-                        axum::http::header::HeaderName::from_static("tus-resumable"),
+                        axum::http::header::HeaderName::from_static(
+                            juiceproto::headers::UPLOAD_OFFSET,
+                        ),
+                        axum::http::header::HeaderName::from_static(
+                            juiceproto::headers::TUS_RESUMABLE,
+                        ),
+                        axum::http::header::HeaderName::from_static(
+                            juiceproto::headers::CONTENT_SHA256,
+                        ),
                     ])
             }
         })

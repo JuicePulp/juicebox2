@@ -423,16 +423,7 @@ pub async fn store_file_ticket(
 /// Decodes a gzip-encoded request body into a stream of decompressed bytes, so
 /// validation, size accounting and storage all see the bytes the ticket signs.
 fn decode_gzip_body(body: axum::body::Body) -> axum::body::Body {
-    use async_compression::tokio::bufread::GzipDecoder;
-    use futures::TryStreamExt;
-    use tokio_util::io::{ReaderStream, StreamReader};
-
-    let upstream = StreamReader::new(
-        body.into_data_stream()
-            .map_err(|error| std::io::Error::other(error.to_string())),
-    );
-    let decoded = GzipDecoder::new(tokio::io::BufReader::new(upstream));
-    axum::body::Body::from_stream(ReaderStream::new(decoded))
+    axum::body::Body::from_stream(juiceutils::body::gunzip_stream(body))
 }
 
 /// Enforces the size cap as chunks flow; with `exact_size`, overflow and short

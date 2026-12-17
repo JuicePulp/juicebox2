@@ -1,9 +1,7 @@
 use axum::{
     body::Body,
     http::{HeaderMap, HeaderValue, StatusCode, header, response::Builder},
-    response::Response,
 };
-use futures::StreamExt;
 
 use crate::{error::JuicehostError, state::AppState};
 
@@ -57,86 +55,27 @@ pub(crate) fn backend_request(state: &AppState, url: String) -> reqwest::Request
     }
 }
 
-/// Slower than this is treated as a stalled client, not a slow one: the total
-/// deadline is stretched to fit the declared body at this rate.
-pub(crate) const MIN_SUPPORTED_BODY_RATE_BPS: u64 = 2 * 1024;
-/// Upper bound for the size-derived part of the total deadline.
-pub(crate) const MAX_BODY_TOTAL_DEADLINE: std::time::Duration =
-    std::time::Duration::from_secs(24 * 60 * 60);
-
-/// The configured total is a floor. A known body size stretches it so even a
-/// very slow link can finish, capped at [`MAX_BODY_TOTAL_DEADLINE`]; the
-/// inactivity window remains the real stall guard.
-#[must_use]
-pub(crate) fn effective_body_total(
-    configured: std::time::Duration,
-    declared_bytes: Option<u64>,
-) -> std::time::Duration {
-    let needed = declared_bytes
-        .filter(|bytes| *bytes > 0)
-        .map(|bytes| std::time::Duration::from_secs(bytes.div_ceil(MIN_SUPPORTED_BODY_RATE_BPS)))
-        .unwrap_or_default()
-        .min(MAX_BODY_TOTAL_DEADLINE);
-    configured.max(needed)
-}
-
+/// Applies the shared body deadline with the configured inactivity and total
+/// windows; an exact body size hint stretches the total.
 pub(crate) fn deadline_body(
     body: Body,
     inactivity: std::time::Duration,
     total: std::time::Duration,
 ) -> Body {
-    let data_stream = body.into_data_stream();
-    // `BodyDataStream`'s `Stream::size_hint` forwards the HTTP body size hint,
-    // so an exact Content-Length is available without naming `http-body` here.
-    let (lower, upper) = futures::Stream::size_hint(&data_stream);
-    let declared = (upper == Some(lower) && lower > 0).then_some(lower as u64);
-    let total = effective_body_total(total, declared);
-    let deadline = tokio::time::Instant::now() + total;
-    let stream = futures::stream::unfold(Some(data_stream), move |state| async move {
-        let mut stream = state?;
-        let wait = inactivity.min(deadline.saturating_duration_since(tokio::time::Instant::now()));
-        if wait.is_zero() {
-            return Some((
-                Err(std::io::Error::new(
-                    std::io::ErrorKind::TimedOut,
-                    "request body total deadline exceeded",
-                )),
-                None,
-            ));
-        }
-        match tokio::time::timeout(wait, stream.next()).await {
-            Ok(Some(Ok(chunk))) => Some((Ok(chunk), Some(stream))),
-            Ok(Some(Err(error))) => Some((Err(std::io::Error::other(error)), None)),
-            Ok(None) => None,
-            Err(_) => Some((
-                Err(std::io::Error::new(
-                    std::io::ErrorKind::TimedOut,
-                    "request body inactivity deadline exceeded",
-                )),
-                None,
-            )),
-        }
-    })
-    .fuse();
-    Body::from_stream(stream)
+    juiceutils::body_deadline::deadline_body_inferred(
+        body,
+        juiceutils::body_deadline::RequestDeadlineSettings {
+            inactivity,
+            base_total: total,
+            ..juiceutils::body_deadline::RequestDeadlineSettings::DEFAULT
+        },
+    )
 }
 
 /// Recognises the `TimedOut` markers emitted by [`deadline_body`] through the
 /// `axum::Error`/`multer::Error` wrapping layers, so a stalled body becomes a
 /// retryable 408 instead of a permanent 400.
-pub(crate) fn body_is_timeout(error: &(dyn std::error::Error + 'static)) -> bool {
-    let mut current = Some(error);
-    while let Some(err) = current {
-        if err
-            .downcast_ref::<std::io::Error>()
-            .is_some_and(|io| io.kind() == std::io::ErrorKind::TimedOut)
-        {
-            return true;
-        }
-        current = std::error::Error::source(err);
-    }
-    false
-}
+pub(crate) use juiceutils::body_deadline::body_is_timeout;
 
 pub(crate) enum BackendStatus {
     Known(serde_json::Value),
@@ -209,14 +148,6 @@ pub(crate) fn file_cache_control_value(
         }
         _ => NO_STORE.to_string(),
     }
-}
-
-pub(crate) fn prevent_file_caching(mut response: Response<Body>) -> Response<Body> {
-    response.headers_mut().insert(
-        header::CACHE_CONTROL,
-        header::HeaderValue::from_static(NO_STORE),
-    );
-    response
 }
 
 /// Media documents fetch their own source from the media element. An opaque
@@ -377,10 +308,9 @@ pub(crate) fn parse_range(range_val: &str, total_size: u64, max_len: u64) -> Ran
 mod tests {
     use axum::http::HeaderMap;
 
-    use super::{
-        MAX_BODY_TOTAL_DEADLINE, RangeResult, effective_body_total, if_none_matches, parse_range,
-        required_concat_capability,
-    };
+    use juiceutils::body_deadline::{MAX_TOTAL, RequestDeadlineSettings};
+
+    use super::{RangeResult, if_none_matches, parse_range, required_concat_capability};
 
     fn headers(value: &str) -> HeaderMap {
         let mut headers = HeaderMap::new();
@@ -435,11 +365,18 @@ mod tests {
         );
     }
 
+    fn settings(configured: std::time::Duration) -> RequestDeadlineSettings {
+        RequestDeadlineSettings {
+            base_total: configured,
+            ..RequestDeadlineSettings::DEFAULT
+        }
+    }
+
     #[test]
     fn unknown_body_size_keeps_the_configured_total() {
         let configured = std::time::Duration::from_secs(600);
-        assert_eq!(effective_body_total(configured, None), configured);
-        assert_eq!(effective_body_total(configured, Some(0)), configured);
+        assert_eq!(settings(configured).total_for(None), configured);
+        assert_eq!(settings(configured).total_for(Some(0)), configured);
     }
 
     #[test]
@@ -448,7 +385,7 @@ mod tests {
         // 96 MiB at the minimum supported rate (~2 KiB/s) needs ~13.6 h, far
         // past the old flat 600 s.
         let mib96 = 96 * 1024 * 1024;
-        let total = effective_body_total(configured, Some(mib96));
+        let total = settings(configured).total_for(Some(mib96));
         assert_eq!(total, std::time::Duration::from_secs(mib96 / 2048));
         assert!(total > std::time::Duration::from_secs(2 * 60 * 60));
     }
@@ -456,12 +393,9 @@ mod tests {
     #[test]
     fn size_derived_total_is_capped() {
         let configured = std::time::Duration::from_secs(600);
-        assert_eq!(
-            effective_body_total(configured, Some(u64::MAX)),
-            MAX_BODY_TOTAL_DEADLINE
-        );
+        assert_eq!(settings(configured).total_for(Some(u64::MAX)), MAX_TOTAL);
         // A configured total above the cap is never reduced.
         let generous = std::time::Duration::from_secs(48 * 60 * 60);
-        assert_eq!(effective_body_total(generous, Some(u64::MAX)), generous);
+        assert_eq!(settings(generous).total_for(Some(u64::MAX)), generous);
     }
 }

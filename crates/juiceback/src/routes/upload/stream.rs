@@ -1,13 +1,9 @@
 use std::sync::Arc;
 
-use async_compression::tokio::bufread::GzipDecoder;
 use bytes::Bytes;
 use futures::StreamExt as _;
-use tokio::{
-    io::{AsyncReadExt, BufReader},
-    sync::mpsc,
-};
-use tokio_util::io::StreamReader;
+use juiceutils::body::GunzipError;
+use tokio::sync::mpsc;
 
 use crate::{error::AppError, state::AppState};
 
@@ -313,28 +309,26 @@ pub async fn pipe_gunzip_to_sender<S>(
 where
     S: futures::Stream<Item = Result<Bytes, std::io::Error>>,
 {
-    let decoder = GzipDecoder::new(BufReader::new(StreamReader::new(Box::pin(stream))));
+    let cap = if max_size < 0 {
+        0
+    } else {
+        usize::try_from(max_size).unwrap_or(usize::MAX)
+    };
+    let mut decoded = std::pin::pin!(juiceutils::body::gunzip_capped(stream, cap));
 
-    tokio::pin!(decoder);
-    let mut buf = vec![0_u8; crate::constants::GZIP_READ_BUFFER_SIZE];
     let mut sniff: Vec<u8> = Vec::new();
     let mut validated = false;
     let mut forwarded_any = false;
     let mut decoded_total: i64 = 0;
-    loop {
-        let n = decoder
-            .read(&mut buf)
-            .await
-            .map_err(|_| AppError::GzipDecodeFailed)?;
-        if n == 0 {
-            break;
-        }
-        decoded_total += n as i64;
-        if decoded_total > max_size {
-            return Err(AppError::PayloadTooLarge);
-        }
+    while let Some(item) = decoded.next().await {
+        let chunk = match item {
+            Ok(chunk) => chunk,
+            Err(GunzipError::TooLarge) => return Err(AppError::PayloadTooLarge),
+            Err(GunzipError::Decode(_)) => return Err(AppError::GzipDecodeFailed),
+        };
+        decoded_total = decoded_total.saturating_add(chunk.len() as i64);
         if !validated {
-            sniff.extend_from_slice(&buf[..n]);
+            sniff.extend_from_slice(&chunk);
             if sniff.len() < crate::constants::FILE_SNIFF_PREFIX_LEN {
                 continue;
             }
@@ -350,11 +344,7 @@ where
             }
             forwarded_any = true;
             validated = true;
-        } else if tx
-            .send(Ok(Bytes::copy_from_slice(&buf[..n])))
-            .await
-            .is_err()
-        {
+        } else if tx.send(Ok(chunk)).await.is_err() {
             if forwarded_any {
                 break;
             }
@@ -435,69 +425,6 @@ pub async fn stream_gzip_upload_to_juicehost(
     );
 
     Ok((total_bytes, read_time, push_wait))
-}
-
-/// Raw-body variant: the whole request body is the file (no multipart
-/// framing). `X-File-Encoding: gzip` is decoded on the fly while `max_size`
-/// bounds the decoded bytes, so the declared part or file size stays the only
-/// size the caller has to account for. Used by the ticket-authorized direct
-/// part endpoints. Returns the decoded byte count.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "pipeline fns thread established context (state, ids, tokens); bundling params churns callers for no behavior gain"
-)]
-pub async fn stream_raw_upload_to_juicehost(
-    body: axum::body::Body,
-    headers: &axum::http::HeaderMap,
-    state: &Arc<AppState>,
-    file_id: &str,
-    filename: &str,
-    mime_type: &str,
-    host: Option<&str>,
-    max_size: i64,
-    capability: &str,
-    live_total: Option<u64>,
-) -> Result<i64, AppError> {
-    let encoding = BodyEncoding::from_headers(headers);
-    let danger = state
-        .jh_config
-        .read()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .as_ref()
-        .map_or(crate::file_validation::ProtectionLevel::High, |c| {
-            c.danger_level
-        });
-
-    let (tx, push_handle) = spawn_upload_push(
-        state, file_id, filename, mime_type, host, capability, live_total,
-    );
-
-    let frames = body
-        .into_data_stream()
-        .map(|frame| frame.map_err(|e| std::io::Error::other(e.to_string())));
-    // Gzip framing can add a little over the decoded size for incompressible
-    // input; allow the upload overhead on the wire while the decoded cap stays
-    // exactly the declared part/file size.
-    let wire_cap = max_size.saturating_add(crate::constants::UPLOAD_SIZE_OVERHEAD_BYTES as i64);
-    let decoded =
-        pipe_body_to_sender(frames, &tx, filename, danger, encoding, wire_cap, max_size).await;
-    drop(tx);
-
-    // Await the push even on a decode error: its connection and upload slot
-    // must be released before the handler returns.
-    let pushed = push_handle
-        .await
-        .map_err(|_| AppError::TaskPanicked("streaming push task panicked".into()))?;
-    match decoded {
-        Ok(total) => {
-            pushed.map_err(AppError::from_juicehost_error)?;
-            Ok(total)
-        }
-        Err(err) => {
-            let _ = pushed;
-            Err(err)
-        }
-    }
 }
 
 /// Needs the final plaintext size for the encryption header, unknown until the

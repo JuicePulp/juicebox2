@@ -1,3 +1,21 @@
+use axum::{
+    http::{HeaderValue, header},
+    response::Response,
+};
+
+/// `Cache-Control` value for responses that must never be cached.
+pub const NO_STORE: &str = "no-store";
+
+/// Marks a response as uncacheable.
+#[must_use]
+pub fn prevent_file_caching(mut response: Response) -> Response {
+    response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static(NO_STORE),
+    );
+    response
+}
+
 pub const HEAD_META: &str = include_str!("../templates/partials/head_meta.html");
 
 pub const BASE_CSS: &str = include_str!("../templates/shared/base.css");
@@ -31,5 +49,14 @@ mod tests {
         }
         assert!(!font_face_css("X").contains("__"));
         assert!(!brand_html("X").contains("__"));
+    }
+
+    #[test]
+    fn prevent_file_caching_sets_no_store() {
+        let response = prevent_file_caching(Response::new(axum::body::Body::empty()));
+        assert_eq!(
+            response.headers().get(header::CACHE_CONTROL),
+            Some(&HeaderValue::from_static(NO_STORE))
+        );
     }
 }

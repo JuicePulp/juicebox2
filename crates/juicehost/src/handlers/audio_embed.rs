@@ -17,12 +17,13 @@ use axum::{
 };
 use bytes::Bytes;
 use futures::StreamExt;
+use juiceutils::web::NO_STORE;
 use serde::{Deserialize, Serialize};
 use tokio::io::AsyncWriteExt;
 
 use super::{
     common::{
-        ByteResponseHeaders, NO_STORE, RangeResult, apply_byte_response_headers,
+        ByteResponseHeaders, RangeResult, apply_byte_response_headers,
         file_cache_control_value, if_none_matches, parse_range,
     },
     shell::{GateDecision, ShellMode, gate_decision, remaining_ttl_secs},

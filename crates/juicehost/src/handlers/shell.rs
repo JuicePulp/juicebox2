@@ -3,9 +3,13 @@ use axum::{
     http::{StatusCode, header},
     response::{IntoResponse, Response},
 };
-use juiceutils::text::escape_html;
+use juiceutils::{
+    size::{SizeStyle, format_size},
+    text::escape_html,
+    web::NO_STORE,
+};
 
-use super::common::{BackendStatus, NO_STORE, backend_file_status};
+use super::common::{BackendStatus, backend_file_status};
 use crate::{error::not_found_html, state::AppState, storage::R2Store};
 
 const SHELL_TEMPLATE: &str = include_str!("../templates/unlock_shell.html");
@@ -146,7 +150,7 @@ pub(crate) async fn gate_decision(
             let size_label = body
                 .get("size_bytes")
                 .and_then(serde_json::Value::as_u64)
-                .map(super::preview::human_size)
+                .map(|bytes| format_size(bytes, SizeStyle::Fixed1))
                 .unwrap_or_default();
             let ciphertext_url = format!("/f/{id}");
             GateDecision::Respond(render_shell(

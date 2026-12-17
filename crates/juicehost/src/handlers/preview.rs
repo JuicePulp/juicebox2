@@ -6,11 +6,15 @@ use axum::{
     http::{HeaderMap, Method, header},
     response::{IntoResponse, Response},
 };
-use juiceutils::text::escape_html;
+use juiceutils::{
+    size::{SizeStyle, format_size},
+    text::{escape_html, truncate_chars},
+    web::NO_STORE,
+};
 
 use super::{
     audio_embed::{self, AudioEmbedInfo},
-    common::{NO_STORE, backend_request},
+    common::backend_request,
     shell::{BackendFileMeta, ShellMode, protected_shell_response},
     stats::{ViewerIp, report_file_hit},
     zip_index::{self, Resolved},
@@ -67,10 +71,6 @@ fn preview_kind(mime: &str) -> PreviewKind {
     } else {
         PreviewKind::Download
     }
-}
-
-pub(crate) fn human_size(bytes: u64) -> String {
-    juiceutils::size::format_size(bytes, juiceutils::size::SizeStyle::Fixed1)
 }
 
 const PREVIEW_TEMPLATE: &str = include_str!("../templates/preview.html");
@@ -311,14 +311,6 @@ fn resolved_display_name(meta: Option<&BackendFileMeta>, filename: &str) -> Stri
         },
         |name| truncate_chars(name, 120),
     )
-}
-
-fn truncate_chars(value: &str, max_chars: usize) -> String {
-    if value.chars().count() <= max_chars {
-        return value.to_string();
-    }
-    let truncated: String = value.chars().take(max_chars.saturating_sub(1)).collect();
-    format!("{truncated}...")
 }
 
 fn embed_gallery_supported(kind: PreviewKind, extension: &str) -> bool {
@@ -807,7 +799,9 @@ fn zip_listing_html(
         let size = if entry.is_dir {
             String::from("-")
         } else {
-            entry.size.map_or_else(|| String::from("?"), human_size)
+            entry
+                .size
+                .map_or_else(|| String::from("?"), |size| format_size(size, SizeStyle::Fixed1))
         };
         let modified = entry.modified.as_deref().unwrap_or("-");
         let cls = if entry.is_dir { "zip-dir" } else { "zip-file" };
@@ -850,7 +844,7 @@ fn zip_listing_html(
     format!(
         "<div class=\"zip-list\" id=\"zipBrowser\"><nav class=\"zip-crumbs\" id=\"zipCrumbs\"></nav><p class=\"zip-head\">{} files - {}</p><div class=\"zip-scroll\"><table class=\"zip-table\" id=\"zipTable\" data-archive=\"{}\"><thead><tr><th></th><th>Name</th><th>Size</th><th>Modified</th></tr></thead><tbody>{}</tbody></table></div>{}<div class=\"zip-lightbox\" id=\"zipLightbox\" hidden><img id=\"zipLightboxImg\" alt=\"\"><p class=\"zip-lightbox-err\" id=\"zipLightboxErr\" hidden></p><button type=\"button\" class=\"zip-lightbox-close\" data-close=\"1\">Close</button></div><a class=\"dl-btn\" href=\"{}\">Download archive</a></div>",
         entries.len(),
-        human_size(total),
+        format_size(total, SizeStyle::Fixed1),
         escape_html(archive_id),
         rows,
         more_html,
@@ -1292,7 +1286,10 @@ fn zip_folder_listing_html(
     }
     for entry in files.iter().take(SHOWN.saturating_sub(shown)) {
         let (preview, _, _, _) = zip_index::entry_urls(index, entry);
-        let size = entry.entry.size.map_or_else(|| "?".to_string(), human_size);
+        let size = entry
+            .entry
+            .size
+            .map_or_else(|| "?".to_string(), |size| format_size(size, SizeStyle::Fixed1));
         rows.push_str(&format!(
             "<tr class=\"zip-file\" data-path=\"{}\" data-dir=\"0\"><td class=\"zip-idx\">{}</td><td class=\"zip-ico\">{}</td><td class=\"zip-name\"><a href=\"{}\">{}</a></td><td class=\"zip-size\">{}</td><td class=\"zip-mod\">{}</td></tr>",
             escape_html(&entry.entry.name),
@@ -1315,7 +1312,7 @@ fn zip_folder_listing_html(
     format!(
         "<div class=\"zip-list\"><nav class=\"zip-crumbs\">{parent}{crumbs}</nav><p class=\"zip-head\">{} files - {}</p><div class=\"zip-scroll\"><table class=\"zip-table\" data-static=\"1\"><thead><tr><th>#</th><th></th><th>Name</th><th>Size</th><th>Modified</th></tr></thead><tbody>{rows}</tbody></table></div>{more_html}<a class=\"dl-btn\" href=\"{}\">Download archive</a></div>",
         index.files.len(),
-        human_size(total),
+        format_size(total, SizeStyle::Fixed1),
         escape_html(download_url),
     )
 }
@@ -1425,7 +1422,7 @@ async fn zip_entry_preview(
                 size_label: format!(
                     "{} files - {}",
                     index.files.len(),
-                    human_size(index.total_size())
+                    format_size(index.total_size(), SizeStyle::Fixed1)
                 ),
                 size: index.total_size(),
                 raw_url,
@@ -1467,7 +1464,10 @@ async fn zip_entry_preview(
                 filename: entry.basename.clone(),
                 display_name: entry.entry.name.clone(),
                 author: None,
-                size_label: entry.entry.size.map_or_else(|| "?".to_string(), human_size),
+                size_label: entry
+                    .entry
+                    .size
+                    .map_or_else(|| "?".to_string(), |size| format_size(size, SizeStyle::Fixed1)),
                 size: entry.entry.size.unwrap_or(0),
                 raw_url,
                 download_url,
@@ -1584,7 +1584,7 @@ async fn remote_text_preview(
         filename,
         display_name,
         author,
-        size_label: human_size(size),
+        size_label: format_size(size, SizeStyle::Fixed1),
         size,
         raw_url,
         download_url,
@@ -1729,7 +1729,7 @@ async fn preview_file_inner(
                 size_label: if total == 0 {
                     "uploading".to_string()
                 } else {
-                    human_size(total)
+                    format_size(total, SizeStyle::Fixed1)
                 },
                 size: total,
                 raw_url,
@@ -1847,7 +1847,7 @@ async fn preview_file_inner(
         filename,
         display_name,
         author,
-        size_label: human_size(meta.size),
+        size_label: format_size(meta.size, SizeStyle::Fixed1),
         size: meta.size,
         raw_url,
         download_url,
@@ -1997,10 +1997,13 @@ mod tests {
 
     #[test]
     fn sizes_are_human() {
-        assert_eq!(human_size(0), "0 B");
-        assert_eq!(human_size(512), "512 B");
-        assert_eq!(human_size(2048), "2.0 KB");
-        assert_eq!(human_size(5 * 1024 * 1024), "5.0 MB");
+        assert_eq!(format_size(0, SizeStyle::Fixed1), "0 B");
+        assert_eq!(format_size(512, SizeStyle::Fixed1), "512 B");
+        assert_eq!(format_size(2048, SizeStyle::Fixed1), "2.0 KB");
+        assert_eq!(
+            format_size(5 * 1024 * 1024, SizeStyle::Fixed1),
+            "5.0 MB"
+        );
     }
 
     #[test]
@@ -2199,7 +2202,7 @@ mod tests {
             filename: "sample.png".into(),
             display_name: "sample.png".into(),
             author: None,
-            size_label: human_size(size),
+            size_label: format_size(size, SizeStyle::Fixed1),
             size,
             raw_url: "/f/sample.png".into(),
             download_url: "/d/sample.png".into(),

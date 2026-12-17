@@ -35,6 +35,7 @@ sentry = { workspace = true, features = ["tower", "tower-axum-matched-path", "lo
 sentry-tracing = { workspace = true, features = ["logs"] }
 serde.workspace = true
 serde_json.workspace = true
+sevenz-rust = { version = "0.6.1", features = ["aes256"] }
 sha2.workspace = true
 thiserror.workspace = true
 # Full runtime: HTTP/QUIC servers, blocking disk I/O bridge, timers.
@@ -47,7 +48,6 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 url.workspace = true
 utoipa.workspace = true
-sevenz-rust = { version = "0.6.1", features = ["aes256"] }
 
 [dev-dependencies]
 jsonwebtoken.workspace = true
