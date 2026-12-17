@@ -124,36 +124,56 @@ pub(super) async fn collect_gzip_bounded(
     wire_cap: usize,
     decoded_cap: usize,
 ) -> Result<Bytes, AppError> {
-    use async_compression::tokio::write::GzipDecoder;
+    use juiceutils::body::GunzipError;
+    use std::{
+        io,
+        sync::atomic::{AtomicBool, AtomicUsize, Ordering},
+    };
 
-    let mut decoder = GzipDecoder::new(Vec::new());
-    let mut stream = body.into_data_stream();
-    let mut wire_total = 0usize;
-    while let Some(frame) = stream.next().await {
-        let chunk = frame.map_err(|_| AppError::BadRequest("patch body stream error".into()))?;
-        wire_total = wire_total.saturating_add(chunk.len());
-        if wire_total > wire_cap {
-            return Err(AppError::PayloadTooLarge);
+    let wire_total = Arc::new(AtomicUsize::new(0));
+    let wire_exceeded = Arc::new(AtomicBool::new(false));
+    let stream_failed = Arc::new(AtomicBool::new(false));
+
+    let wire_total_in = Arc::clone(&wire_total);
+    let wire_exceeded_in = Arc::clone(&wire_exceeded);
+    let stream_failed_in = Arc::clone(&stream_failed);
+    let stream = body.into_data_stream().map(move |frame| match frame {
+        Ok(chunk) => {
+            let len = chunk.len();
+            let total = wire_total_in
+                .fetch_add(len, Ordering::Relaxed)
+                .saturating_add(len);
+            if total > wire_cap {
+                wire_exceeded_in.store(true, Ordering::Relaxed);
+                Err(io::Error::other("wire size limit exceeded"))
+            } else {
+                Ok(chunk)
+            }
         }
-        decoder
-            .write_all(&chunk)
-            .await
-            .map_err(|_| AppError::GzipDecodeFailed)?;
-        if decoder.get_ref().len() > decoded_cap {
-            return Err(AppError::PayloadTooLarge);
+        Err(_) => {
+            stream_failed_in.store(true, Ordering::Relaxed);
+            Err(io::Error::other("patch body stream error"))
         }
-    }
-    if wire_total == 0 {
-        // An empty PATCH stays a no-op, matching the non-gzip path.
-        return Ok(Bytes::new());
-    }
-    decoder
-        .shutdown()
-        .await
-        .map_err(|_| AppError::GzipDecodeFailed)?;
-    let decoded = decoder.into_inner();
-    if decoded.len() > decoded_cap {
-        return Err(AppError::PayloadTooLarge);
+    });
+
+    let mut decoded = Vec::new();
+    let mut stream = std::pin::pin!(juiceutils::body::gunzip_capped(stream, decoded_cap));
+    while let Some(item) = stream.next().await {
+        match item {
+            Ok(chunk) => decoded.extend_from_slice(&chunk),
+            Err(_) if wire_exceeded.load(Ordering::Relaxed) => {
+                return Err(AppError::PayloadTooLarge);
+            }
+            Err(_) if stream_failed.load(Ordering::Relaxed) => {
+                return Err(AppError::BadRequest("patch body stream error".into()));
+            }
+            Err(GunzipError::TooLarge) => return Err(AppError::PayloadTooLarge),
+            Err(GunzipError::Decode(_)) if wire_total.load(Ordering::Relaxed) == 0 => {
+                // An empty PATCH stays a no-op, matching the non-gzip path.
+                return Ok(Bytes::new());
+            }
+            Err(GunzipError::Decode(_)) => return Err(AppError::GzipDecodeFailed),
+        }
     }
     Ok(Bytes::from(decoded))
 }

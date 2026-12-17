@@ -8,11 +8,10 @@ use axum::{
 };
 use bytes::Bytes;
 use futures::StreamExt;
+use juiceutils::web::NO_STORE;
 
 use super::{
-    common::{
-        ByteResponseHeaders, NO_STORE, RangeResult, apply_byte_response_headers, parse_range,
-    },
+    common::{ByteResponseHeaders, RangeResult, apply_byte_response_headers, parse_range},
     serve::raw_content_security_policy,
     shell::{GateDecision, ShellMode, gate_decision},
     stats::ViewerIp,

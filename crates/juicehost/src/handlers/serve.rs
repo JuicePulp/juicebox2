@@ -11,12 +11,12 @@ use axum::{
 };
 use bytes::Bytes;
 use futures::StreamExt;
+use juiceutils::web::{NO_STORE, prevent_file_caching};
 
 use super::{
     common::{
-        ByteResponseHeaders, NO_STORE, RangeResult, apply_byte_response_headers,
-        backend_file_status, backend_request, file_cache_control_value, if_none_matches,
-        parse_range, prevent_file_caching,
+        ByteResponseHeaders, RangeResult, apply_byte_response_headers, backend_file_status,
+        backend_request, file_cache_control_value, if_none_matches, parse_range,
     },
     preview::is_bot,
     shell::{BackendFileMeta, GateDecision, ShellMode, gate_decision, remaining_ttl_secs},

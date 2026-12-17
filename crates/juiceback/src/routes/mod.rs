@@ -1,4 +1,4 @@
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 
 use axum::{
     Router,
@@ -9,7 +9,6 @@ use axum::{
     response::IntoResponse,
     routing::{delete, get, post},
 };
-use futures::StreamExt;
 use sentry::integrations::tower::NewSentryLayer;
 use tower_governor::{GovernorLayer, governor::GovernorConfigBuilder};
 use tower_http::{cors::CorsLayer, trace::TraceLayer};
@@ -80,64 +79,18 @@ async fn add_security_headers(req: Request<Body>, next: middleware::Next) -> imp
     response
 }
 
-/// Bodies are guarded against stalls, not against being slow-but-alive: a
-/// client that keeps sending gets at least `declared / MIN_SUPPORTED_RATE`
-/// seconds (up to `MAX_TOTAL`) to finish a part. The inactivity window is what
-/// aborts a dead connection.
-const BODY_INACTIVITY: Duration = Duration::from_secs(60);
-const BODY_BASE_TOTAL: Duration = Duration::from_secs(600);
-const BODY_MIN_SUPPORTED_RATE_BPS: u64 = 2 * 1024;
-const BODY_MAX_TOTAL: Duration = Duration::from_secs(24 * 60 * 60);
-
-fn body_total_deadline(declared_bytes: Option<u64>) -> Duration {
-    let needed = declared_bytes
-        .filter(|bytes| *bytes > 0)
-        .map(|bytes| Duration::from_secs(bytes.div_ceil(BODY_MIN_SUPPORTED_RATE_BPS)))
-        .unwrap_or_default()
-        .min(BODY_MAX_TOTAL);
-    BODY_BASE_TOTAL.max(needed)
-}
-
-fn deadline_body(body: Body, inactivity: Duration, total: Duration) -> Body {
-    let deadline = tokio::time::Instant::now() + total;
-    let stream = futures::stream::unfold(Some(body.into_data_stream()), move |state| async move {
-        let mut stream = state?;
-        let wait = inactivity.min(deadline.saturating_duration_since(tokio::time::Instant::now()));
-        if wait.is_zero() {
-            return Some((
-                Err(std::io::Error::new(
-                    std::io::ErrorKind::TimedOut,
-                    "request body total deadline exceeded",
-                )),
-                None,
-            ));
-        }
-        match tokio::time::timeout(wait, stream.next()).await {
-            Ok(Some(Ok(chunk))) => Some((Ok(chunk), Some(stream))),
-            Ok(Some(Err(error))) => Some((Err(std::io::Error::other(error)), None)),
-            Ok(None) => None,
-            Err(_) => Some((
-                Err(std::io::Error::new(
-                    std::io::ErrorKind::TimedOut,
-                    "request body inactivity deadline exceeded",
-                )),
-                None,
-            )),
-        }
-    })
-    .fuse();
-    Body::from_stream(stream)
-}
-
 async fn body_deadline(req: Request<Body>, next: middleware::Next) -> Response<Body> {
     let declared = req
         .headers()
         .get(header::CONTENT_LENGTH)
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.parse::<u64>().ok());
-    let total = body_total_deadline(declared);
     let (parts, body) = req.into_parts();
-    let body = deadline_body(body, BODY_INACTIVITY, total);
+    let body = juiceutils::body_deadline::deadline_body(
+        body,
+        juiceutils::body_deadline::RequestDeadlineSettings::DEFAULT,
+        declared,
+    );
     next.run(Request::from_parts(parts, body)).await
 }
 
@@ -504,29 +457,32 @@ pub fn build_router(state: Arc<AppState>) -> Router {
 mod tests {
     use std::time::Duration;
 
-    use super::{BODY_BASE_TOTAL, BODY_MAX_TOTAL, body_total_deadline};
+    use juiceutils::body_deadline::{MAX_TOTAL, RequestDeadlineSettings};
 
     #[test]
     fn unknown_size_keeps_the_base_total() {
-        assert_eq!(body_total_deadline(None), BODY_BASE_TOTAL);
-        assert_eq!(body_total_deadline(Some(0)), BODY_BASE_TOTAL);
+        let settings = RequestDeadlineSettings::DEFAULT;
+        assert_eq!(settings.total_for(None), settings.base_total);
+        assert_eq!(settings.total_for(Some(0)), settings.base_total);
     }
 
     #[test]
     fn slow_but_alive_bodies_get_more_time() {
         // 96 MiB at the minimum supported rate (~2 KiB/s) needs ~13.6 h.
+        let settings = RequestDeadlineSettings::DEFAULT;
         let mib96 = 96 * 1024 * 1024;
         assert_eq!(
-            body_total_deadline(Some(mib96)),
+            settings.total_for(Some(mib96)),
             Duration::from_secs(mib96 / 2048)
         );
-        assert!(body_total_deadline(Some(mib96)) > Duration::from_secs(2 * 60 * 60));
+        assert!(settings.total_for(Some(mib96)) > Duration::from_secs(2 * 60 * 60));
     }
 
     #[test]
     fn size_derived_total_is_capped() {
-        assert_eq!(body_total_deadline(Some(u64::MAX)), BODY_MAX_TOTAL);
+        let settings = RequestDeadlineSettings::DEFAULT;
+        assert_eq!(settings.total_for(Some(u64::MAX)), MAX_TOTAL);
         // Tiny JSON bodies keep the baseline.
-        assert_eq!(body_total_deadline(Some(1024)), BODY_BASE_TOTAL);
+        assert_eq!(settings.total_for(Some(1024)), settings.base_total);
     }
 }

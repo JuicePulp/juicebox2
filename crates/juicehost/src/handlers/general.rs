@@ -281,7 +281,7 @@ async fn serve_stored_bytes_with_limit(
                                 format!("bytes {start}-{end}/{total_size}"),
                             )
                             .header(axum::http::header::ACCEPT_RANGES, "bytes")
-                            .header(axum::http::header::CACHE_CONTROL, super::common::NO_STORE)
+                            .header(axum::http::header::CACHE_CONTROL, juiceutils::web::NO_STORE)
                             .body(Body::from_stream(stream.map(move |item| {
                                 let _permit = std::sync::Arc::clone(&permit);
                                 item.map_err(|_| {
@@ -318,7 +318,7 @@ async fn serve_stored_bytes_with_limit(
                 .header(axum::http::header::CONTENT_TYPE, "application/octet-stream")
                 .header(axum::http::header::CONTENT_LENGTH, total_size)
                 .header(axum::http::header::ACCEPT_RANGES, "bytes")
-                .header(axum::http::header::CACHE_CONTROL, super::common::NO_STORE)
+                .header(axum::http::header::CACHE_CONTROL, juiceutils::web::NO_STORE)
                 .body(Body::from_stream(stream.map(move |item| {
                     let _permit = std::sync::Arc::clone(&permit);
                     item.map_err(|_| {
@@ -350,7 +350,7 @@ async fn serve_stored_bytes_with_limit(
                         format!("bytes {start}-{end}/{total_size}"),
                     )
                     .header(axum::http::header::ACCEPT_RANGES, "bytes")
-                    .header(axum::http::header::CACHE_CONTROL, super::common::NO_STORE)
+                    .header(axum::http::header::CACHE_CONTROL, juiceutils::web::NO_STORE)
                     .body(Body::from_stream(stream.map(move |item| {
                         let _permit = std::sync::Arc::clone(&permit);
                         item.map_err(|_| {
@@ -388,7 +388,7 @@ async fn serve_stored_bytes_with_limit(
         .header(axum::http::header::CONTENT_TYPE, "application/octet-stream")
         .header(axum::http::header::CONTENT_LENGTH, total_size)
         .header(axum::http::header::ACCEPT_RANGES, "bytes")
-        .header(axum::http::header::CACHE_CONTROL, super::common::NO_STORE)
+        .header(axum::http::header::CACHE_CONTROL, juiceutils::web::NO_STORE)
         .body(Body::from_stream(stream.map(move |item| {
             let _permit = std::sync::Arc::clone(&permit);
             item.map_err(|_| axum::Error::new(std::io::Error::other("ciphertext stream failed")))

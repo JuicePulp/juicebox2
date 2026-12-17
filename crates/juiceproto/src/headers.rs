@@ -34,3 +34,12 @@ pub const UPLOADED: &str = "x-juicebox-uploaded";
 
 /// Total size of a live upload.
 pub const TOTAL: &str = "x-juicebox-total";
+
+/// Byte offset of the next resumable-upload chunk.
+pub const UPLOAD_OFFSET: &str = "upload-offset";
+
+/// Protocol version marker for resumable (TUS) uploads.
+pub const TUS_RESUMABLE: &str = "tus-resumable";
+
+/// Content digest used to verify an upload's bytes.
+pub const CONTENT_SHA256: &str = "x-content-sha256";

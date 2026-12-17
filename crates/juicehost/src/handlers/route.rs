@@ -150,7 +150,7 @@ pub(crate) fn remote_redirect_with(
     Response::builder()
         .status(StatusCode::FOUND)
         .header(header::LOCATION, target)
-        .header(header::CACHE_CONTROL, super::common::NO_STORE)
+        .header(header::CACHE_CONTROL, juiceutils::web::NO_STORE)
         .body(Body::empty())
         .ok()
 }

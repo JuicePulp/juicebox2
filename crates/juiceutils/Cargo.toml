@@ -22,14 +22,17 @@ quic = [
 
 [dependencies]
 aes-gcm.workspace = true
+async-compression.workspace = true
 axum.workspace = true
 bytes.workspace = true
+futures.workspace = true
 h3 = { workspace = true, optional = true }
 h3-quinn = { workspace = true, optional = true }
 hex.workspace = true
 hmac.workspace = true
 http-body-util = { workspace = true, optional = true }
 human-panic.workspace = true
+mime_guess.workspace = true
 quinn = { workspace = true, optional = true }
 quinn-proto = { workspace = true, optional = true }
 rand.workspace = true
@@ -43,8 +46,9 @@ serde_json.workspace = true
 sha2.workspace = true
 subtle.workspace = true
 thiserror.workspace = true
-# Library subset: timers, signals and sync primitives for server helpers.
-tokio = { workspace = true, features = ["macros", "rt", "signal", "sync", "time"] }
+# Library subset: timers, signals, sync primitives and async I/O for server helpers.
+tokio = { workspace = true, features = ["io-util", "macros", "rt", "signal", "sync", "time"] }
+tokio-util.workspace = true
 toml.workspace = true
 tower = { workspace = true, features = ["util"] }
 tracing.workspace = true
