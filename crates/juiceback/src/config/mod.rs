@@ -80,6 +80,8 @@ pub struct Config {
     pub trusted_proxy_cidrs: Vec<juiceutils::proxy::IpCidr>,
     pub report_retention_days: u64,
     pub feedback_retention_days: u64,
+    /// Cached IP geolocation rows older than this are purged.
+    pub geo_retention_days: u64,
 
     pub cf_api_token: Option<String>,
 
@@ -189,6 +191,7 @@ impl std::fmt::Debug for Config {
             .field("trusted_proxy_cidrs", &self.trusted_proxy_cidrs)
             .field("report_retention_days", &self.report_retention_days)
             .field("feedback_retention_days", &self.feedback_retention_days)
+            .field("geo_retention_days", &self.geo_retention_days)
             .field(
                 "cf_api_token",
                 &self.cf_api_token.as_ref().map(|_| "[REDACTED]"),
@@ -366,6 +369,7 @@ impl Config {
 
         let report_retention_days = file.report.retention_days;
         let feedback_retention_days = file.report.feedback_retention_days;
+        let geo_retention_days = file.geo.retention_days;
         let cf_zone_id = file.cloudflare.zone_id.clone();
 
         let secure_cookies = file.features.secure_cookies;
@@ -528,6 +532,7 @@ impl Config {
             trusted_proxy_cidrs,
             report_retention_days,
             feedback_retention_days,
+            geo_retention_days,
             cf_api_token,
             cf_zone_id,
             ticket_jwt_secret,

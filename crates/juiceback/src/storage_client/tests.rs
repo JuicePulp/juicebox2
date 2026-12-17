@@ -46,6 +46,7 @@ fn test_state() -> Arc<AppState> {
         trusted_proxy_cidrs: vec![],
         report_retention_days: 90,
         feedback_retention_days: 90,
+        geo_retention_days: 30,
         cf_api_token: None,
         cf_zone_id: None,
         ticket_jwt_secret: "secret".into(),

@@ -1,4 +1,4 @@
-const KEY = "jb_haptics_v1";
+const KEY = "box_haptics_v1";
 const PATTERNS = {
   tick: 10,
   tap: 16,

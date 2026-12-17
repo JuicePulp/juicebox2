@@ -182,10 +182,7 @@ where
     }
 }
 
-pub const SESSION_COOKIE_NAME: &str = "jb_session";
-
-/// Legacy cookie kept for old sessions; cleared on login.
-pub const LEGACY_USER_COOKIE_NAME: &str = "jb_uid";
+pub const SESSION_COOKIE_NAME: &str = "box_session";
 
 pub const SESSION_MAX_AGE_SECS: i64 = 90 * 24 * 60 * 60;
 
@@ -208,11 +205,6 @@ pub fn create_session_cookie(token: &str, secure: bool) -> String {
     )
 }
 
-#[must_use]
-pub fn clear_legacy_user_cookie(secure: bool) -> String {
-    crate::cookies::header(LEGACY_USER_COOKIE_NAME, "", 0, true, secure)
-}
-
 /// 32 random bytes as hex; callers persist only `session_token_hash`.
 #[must_use]
 pub fn new_session_token() -> String {
@@ -224,26 +216,6 @@ pub fn new_session_token() -> String {
 #[must_use]
 pub fn session_token_hash(token: &str) -> String {
     blake3::hash(token.as_bytes()).to_hex().to_string()
-}
-
-/// Rejects any `iss` claim, so admin/device JWTs cannot be replayed as user
-/// cookies.
-#[must_use]
-pub fn verify_legacy_user_cookie(headers: &axum::http::HeaderMap, secret: &str) -> Option<String> {
-    let jwt = crate::cookies::value(headers, LEGACY_USER_COOKIE_NAME)?;
-
-    let token_data = decode::<serde_json::Value>(
-        &jwt,
-        &DecodingKey::from_secret(secret.as_bytes()),
-        &Validation::default(),
-    )
-    .ok()?;
-    if token_data.claims.get("iss").is_some() {
-        return None;
-    }
-    let claims: UserClaims = serde_json::from_value(token_data.claims).ok()?;
-
-    Some(claims.sub)
 }
 
 #[cfg(test)]
@@ -261,12 +233,11 @@ mod tests {
         let token = new_session_token();
         assert_eq!(token.len(), 64);
         let cookie = create_session_cookie(&token, true);
-        assert!(cookie.starts_with("jb_session="));
+        assert!(cookie.starts_with("box_session="));
         assert!(cookie.contains("HttpOnly"));
         assert!(cookie.contains("SameSite=Strict"));
         assert!(cookie.contains("Max-Age=7776000"));
         assert!(cookie.contains("; Secure"));
-        assert!(!cookie.contains("jb_uid"));
     }
 
     #[test]
@@ -289,44 +260,6 @@ mod tests {
         assert_eq!(claims.sub, "admin");
         assert_eq!(claims.iss, ISS_ADMIN);
         assert!(claims.exp > claims.iat);
-    }
-
-    fn legacy_cookie_headers(token: &str) -> axum::http::HeaderMap {
-        let mut headers = axum::http::HeaderMap::new();
-        headers.insert(
-            "cookie",
-            format!("{LEGACY_USER_COOKIE_NAME}={token}")
-                .parse()
-                .unwrap(),
-        );
-        headers
-    }
-
-    #[test]
-    fn legacy_cookie_without_issuer_verifies() {
-        let claims = UserClaims {
-            sub: "user-1".into(),
-            iat: 1,
-            exp: 9_999_999_999,
-        };
-        let token = jsonwebtoken::encode(
-            &jsonwebtoken::Header::default(),
-            &claims,
-            &jsonwebtoken::EncodingKey::from_secret(b"secret123"),
-        )
-        .unwrap();
-        let headers = legacy_cookie_headers(&token);
-        assert_eq!(
-            verify_legacy_user_cookie(&headers, "secret123"),
-            Some("user-1".into())
-        );
-    }
-
-    #[test]
-    fn admin_jwt_rejected_as_legacy_cookie() {
-        let token = create_jwt("admin", "secret123").unwrap();
-        let headers = legacy_cookie_headers(&token);
-        assert_eq!(verify_legacy_user_cookie(&headers, "secret123"), None);
     }
 
     #[test]

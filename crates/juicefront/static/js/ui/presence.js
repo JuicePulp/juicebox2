@@ -13,7 +13,7 @@ let consecutiveFailures = 0;
 let retryTimer = null;
 let visibilityWired = false;
 function hasSessionCookie() {
-  return hasCookie("jb_session");
+  return hasCookie("box_session");
 }
 export function isAppMode() {
   return connected && devices.length > 0;

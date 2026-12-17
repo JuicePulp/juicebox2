@@ -704,7 +704,7 @@ async fn post_unlock_json(
 }
 
 fn unlock_cookie(headers: &axum::http::HeaderMap, id: &str) -> Option<String> {
-    let name = format!("jb_unlock_{id}=");
+    let name = format!("box_unlock_{id}=");
     headers
         .get_all("set-cookie")
         .iter()
@@ -767,7 +767,7 @@ async fn unlock_page_and_cookie_flow() {
     let (status, headers, json) = post_unlock_json(&app, &id, PASSWORD).await;
     assert_eq!(status, StatusCode::OK, "{json}");
     let cookie = unlock_cookie(&headers, &id).expect("unlock cookie");
-    assert!(cookie.starts_with(&format!("jb_unlock_{id}=")));
+    assert!(cookie.starts_with(&format!("box_unlock_{id}=")));
 
     let resp = app
         .clone()

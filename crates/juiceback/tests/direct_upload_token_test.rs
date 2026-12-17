@@ -29,7 +29,7 @@ fn session_cookie(headers: &axum::http::HeaderMap) -> Option<String> {
         .filter_map(|value| value.to_str().ok())
         .find_map(|value| {
             let pair = value.split(';').next()?.trim();
-            pair.starts_with("jb_session=").then(|| pair.to_string())
+            pair.starts_with("box_session=").then(|| pair.to_string())
         })
 }
 

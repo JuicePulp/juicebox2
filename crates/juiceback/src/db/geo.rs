@@ -71,6 +71,14 @@ pub fn bump_geo_attempts(conn: &Connection, ids: &[i64]) -> Result<()> {
     Ok(())
 }
 
+/// Deletes cached geolocation rows resolved before `cutoff` (Unix seconds).
+pub fn delete_stale_ip_locations(conn: &Connection, cutoff: i64) -> Result<usize> {
+    conn.execute(
+        "DELETE FROM ip_location WHERE resolved_at < ?1",
+        params![cutoff],
+    )
+}
+
 pub fn upsert_ip_location(
     conn: &Connection,
     ip_hash: &str,

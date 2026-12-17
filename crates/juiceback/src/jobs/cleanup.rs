@@ -58,6 +58,23 @@ async fn run_cleanup_once(state: &Arc<AppState>) {
         tracing::warn!("cleanup: invalid retention days, skipping ephemeral data sweep");
     }
 
+    if let Some(geo_cutoff) = cutoff(state.config.geo_retention_days) {
+        match state
+            .db_call("cleanup_ip_locations", move |db| {
+                db::geo::delete_stale_ip_locations(db, geo_cutoff)
+            })
+            .await
+        {
+            Ok(count) if count > 0 => {
+                tracing::info!("cleanup: purged {count} stale geolocation rows");
+            }
+            Err(error) => tracing::error!("cleanup: geolocation purge failed: {:?}", error),
+            _ => {}
+        }
+    } else {
+        tracing::warn!("cleanup: invalid geo retention days, skipping geolocation sweep");
+    }
+
     match state
         .db_call("cleanup_orphan_stats", |db| {
             db::delete_orphan_file_stats(db)

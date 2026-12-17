@@ -10,7 +10,7 @@ You agree not to upload, host, or share content that is illegal under applicable
 
 We reserve the right to remove any file or block any user at our discretion, with or without notice, for violating these Terms or for any other reason.
 
-Because the Service doesn't require accounts, we cannot verify who uploaded a file. Files may be deleted for inactivity, storage limits, abuse reports, technical failure, or at our discretion. We do not provide backups and are not responsible for data loss. If you clear your cookies or lose your deletion token, we cannot recover it or re-verify ownership.
+Because the Service doesn't require accounts, we cannot verify who uploaded a file. Files may be deleted for inactivity, storage limits, abuse reports, technical failure, or at our discretion. We do not provide backups and are not responsible for data loss. If you clear your cookies or lose your deletion token, we cannot recover it or re-verify ownership. The deletion-token cookie lasts up to 30 days or until you clear it.
 
 You retain whatever rights you already have in files you upload. By uploading, you grant us a non-exclusive, worldwide, royalty-free license to host, store, transmit, reproduce, and display that file solely for the purpose of operating the Service. This license ends when the file is deleted.
 
