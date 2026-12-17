@@ -23,22 +23,33 @@ impl Drop for SpoolCleanup {
     }
 }
 
+/// Optional whole-file SHA-256 carried by a finalize request; malformed values
+/// are ignored because the hash is only an index hint.
+pub(crate) fn content_sha256_from_headers(headers: &axum::http::HeaderMap) -> Option<String> {
+    headers
+        .get(crate::db::CONTENT_SHA256_HEADER)
+        .and_then(|value| value.to_str().ok())
+        .and_then(crate::db::normalize_sha256_hex)
+}
+
 /// Protected bytes never enter the push stream, so there is nothing to wait
 /// for.
 pub(crate) async fn complete_tus_upload(
     state: &Arc<AppState>,
     meta: TusUploadMeta,
+    content_sha256: Option<String>,
 ) -> Result<serde_json::Value, AppError> {
     state.tus_senders.remove(&meta.id);
     if meta.password_hash.is_none() {
         await_storage_push(state, &meta.id).await?;
     }
-    finish_tus_upload(state, meta).await
+    finish_tus_upload(state, meta, content_sha256).await
 }
 
 pub(crate) async fn finish_tus_upload(
     state: &Arc<AppState>,
     meta: TusUploadMeta,
+    content_sha256: Option<String>,
 ) -> Result<serde_json::Value, AppError> {
     let protected: Option<(ProtectionMaterial, crate::crypto_file::FileKey)> =
         if meta.password_hash.is_some() {
@@ -176,10 +187,35 @@ pub(crate) async fn finish_tus_upload(
         })
         .await?;
 
+    // The client hash covers parallel parts too; a single push's digest is
+    // computed server-side. Registration re-checks liveness and ownership.
+    let sha256 = content_sha256.or_else(|| crate::storage_client::push::take_push_digest(&meta.id));
+    if let Some(sha256) = sha256 {
+        db::record_owned_content_index_best_effort(state, &meta.user_id, &sha256, &record.id).await;
+    }
+
     Ok(
         serde_json::to_value(crate::routes::upload::UploadResponse::from_record(
             state, &record, true,
         ))
         .unwrap_or_default(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::content_sha256_from_headers;
+
+    #[test]
+    fn finalize_header_is_optional_and_validated() {
+        let mut headers = axum::http::HeaderMap::new();
+        assert_eq!(content_sha256_from_headers(&headers), None);
+
+        headers.insert("x-content-sha256", "not-a-hash".parse().unwrap());
+        assert_eq!(content_sha256_from_headers(&headers), None);
+
+        let digest = "ab".repeat(32);
+        headers.insert("x-content-sha256", digest.parse().unwrap());
+        assert_eq!(content_sha256_from_headers(&headers), Some(digest));
+    }
 }

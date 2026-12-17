@@ -7,7 +7,7 @@ const { playSound } = JuiceboxSounds;
 import { JuiceboxCopy } from "../ui/copy.js"
 const { iconHTML, iconForMime, extIcon, makeCopyBar, copyBarStrings, attachUrlVariantsAfter, urlVariantLabels, createDeleteButton, vanityMsg } = JuiceboxCopy;
 import { JuiceboxUploadConfig } from "./upload-config.js"
-const { UPLOAD_URL, readMaxFileSize, readDefaultTtlHours, readUploadPassword, readSafeUploadEnabled, TUS_THRESHOLD } = JuiceboxUploadConfig;
+const { UPLOAD_URL, readMaxFileSize, readDefaultTtlHours, readUploadPassword, TUS_THRESHOLD } = JuiceboxUploadConfig;
 import { JuiceboxApi } from "../core/api.js"
 const { apiFetch, apiFetchJob, publicFile } = JuiceboxApi;
 import { JuiceboxEnhanceRetention } from "../ui/enhance-retention.js"
@@ -961,7 +961,6 @@ async function uploadItem(file, item, fingerprint) {
       ttlHours: itemTtlHours,
       customHost: readSelectedHost() || await resolveUploadHost(file.size, itemTtlHours),
       quickLink: readQuickLinkEnabled(),
-      safeUpload: readSafeUploadEnabled(),
       password: readUploadPassword(),
       fingerprint: fingerprint,
     });

@@ -2,6 +2,7 @@
 
 !/crates
 !/scripts
+!/docs
 
 # Python bytecode from the local scripts.
 /scripts/__pycache__/

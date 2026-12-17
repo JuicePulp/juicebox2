@@ -259,6 +259,75 @@ async fn local_concat() {
 }
 
 #[tokio::test]
+async fn local_concat_many_parts_preserves_order_and_offsets() {
+    let (_dir, backend) = setup_local_backend().await;
+    let mut expected = Vec::new();
+    let part_ids: Vec<String> = (0..8).map(|i| format!("mp{i}")).collect();
+    for (i, id) in part_ids.iter().enumerate() {
+        // Vary sizes, including empty and odd-sized parts, so every part lands
+        // at a non-trivial offset.
+        let len = match i {
+            0 => 0,
+            3 => 1,
+            _ => 64 * 1024 + i,
+        };
+        let data: Vec<u8> = (0..len).map(|b| ((i * 31 + b) % 251) as u8).collect();
+        expected.extend_from_slice(&data);
+        backend
+            .put(id, "p.bin", Bytes::from(data), None)
+            .await
+            .unwrap();
+    }
+    let parts: Vec<&str> = part_ids.iter().map(String::as_str).collect();
+    backend
+        .concat("merged", "merged.bin", &parts, None)
+        .await
+        .unwrap();
+
+    let data = backend.get("merged").await.unwrap();
+    assert_eq!(data.data.as_ref(), expected.as_slice());
+    for id in &part_ids {
+        assert!(matches!(
+            backend.stat(id).await,
+            Err(StorageError::NotFound)
+        ));
+    }
+}
+
+#[tokio::test]
+async fn local_concat_failure_leaves_target_absent_and_parts_intact() {
+    let (dir, backend) = setup_local_backend().await;
+    backend
+        .put("ok1", "a.bin", Bytes::from_static(b"hello"), None)
+        .await
+        .unwrap();
+    backend
+        .put("frozen", "b.bin", Bytes::from_static(b"world"), None)
+        .await
+        .unwrap();
+    backend.freeze("frozen", None).await.unwrap();
+
+    assert!(
+        backend
+            .concat("merged", "merged.bin", &["ok1", "frozen"], None)
+            .await
+            .is_err()
+    );
+    assert!(matches!(
+        backend.stat("merged").await,
+        Err(StorageError::NotFound)
+    ));
+    assert_eq!(backend.get("ok1").await.unwrap().data.as_ref(), b"hello");
+
+    let leftovers: Vec<String> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().to_string())
+        .filter(|name| name.ends_with(".tmp"))
+        .collect();
+    assert!(leftovers.is_empty(), "leftover temp files: {leftovers:?}");
+}
+
+#[tokio::test]
 async fn local_capability_gates_mutations() {
     let (_dir, backend) = setup_local_backend().await;
     backend

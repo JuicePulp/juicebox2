@@ -13,6 +13,8 @@ pub struct FileConfig {
     #[serde(default)]
     pub report: ReportFile,
     #[serde(default)]
+    pub geo: GeoFile,
+    #[serde(default)]
     pub cloudflare: CloudflareFile,
     #[serde(default)]
     pub cobalt: CobaltFile,
@@ -88,6 +90,20 @@ impl Default for CorsFile {
     fn default() -> Self {
         Self {
             origins: default_cors_origins(),
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct GeoFile {
+    #[serde(default = "default_geo_retention_days")]
+    pub retention_days: u64,
+}
+
+impl Default for GeoFile {
+    fn default() -> Self {
+        Self {
+            retention_days: default_geo_retention_days(),
         }
     }
 }
@@ -251,7 +267,7 @@ const fn default_rate_limit_per_minute() -> u32 {
 }
 
 const fn default_db_pool_size() -> u32 {
-    8
+    16
 }
 
 const fn default_max_concurrent_uploads() -> u32 {
@@ -290,6 +306,10 @@ fn default_cors_origins() -> Vec<String> {
 
 const fn default_report_retention_days() -> u64 {
     90
+}
+
+const fn default_geo_retention_days() -> u64 {
+    30
 }
 
 const fn default_smtp_port() -> Option<u16> {
@@ -502,4 +522,15 @@ pub(crate) fn load_file_config() -> FileConfig {
         "JUICEBACK_CONFIG",
         &["juiceback.toml", "config.toml"],
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn server_defaults_scale_for_parallel_work() {
+        let server = ServerFile::default();
+        assert_eq!(server.db_pool_size, 16);
+    }
 }

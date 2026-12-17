@@ -348,7 +348,15 @@ pub async fn store_file_ticket(
     if ticket.file_size > state.max_file_size_bytes {
         return Err(JuicehostError::PayloadTooLarge);
     }
-    if let Some(content_length) = headers.get(header::CONTENT_LENGTH) {
+    // A gzip body's Content-Length is the wire size, not the decoded size the
+    // ticket signs; sized_stream below enforces the decoded size exactly.
+    let gzip = headers
+        .get(juiceproto::headers::FILE_ENCODING)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.eq_ignore_ascii_case("gzip"));
+    if !gzip
+        && let Some(content_length) = headers.get(header::CONTENT_LENGTH)
+    {
         let declared = content_length
             .to_str()
             .ok()
@@ -358,6 +366,11 @@ pub async fn store_file_ticket(
             return Err(JuicehostError::SizeMismatch);
         }
     }
+    let body = if gzip {
+        decode_gzip_body(body)
+    } else {
+        body
+    };
     let real_filename = ticket.filename.clone();
     let _permit = Arc::clone(&state.upload_semaphore)
         .try_acquire_owned()
@@ -413,6 +426,21 @@ pub async fn store_file_ticket(
     Ok(Json(serde_json::json!({"status": "ok", "id": id})))
 }
 
+/// Decodes a gzip-encoded request body into a stream of decompressed bytes, so
+/// validation, size accounting and storage all see the bytes the ticket signs.
+fn decode_gzip_body(body: axum::body::Body) -> axum::body::Body {
+    use async_compression::tokio::bufread::GzipDecoder;
+    use futures::TryStreamExt;
+    use tokio_util::io::{ReaderStream, StreamReader};
+
+    let upstream = StreamReader::new(
+        body.into_data_stream()
+            .map_err(|error| std::io::Error::other(error.to_string())),
+    );
+    let decoded = GzipDecoder::new(tokio::io::BufReader::new(upstream));
+    axum::body::Body::from_stream(ReaderStream::new(decoded))
+}
+
 /// Enforces the size cap as chunks flow; with `exact_size`, overflow and short
 /// bodies both fail as `SizeMismatch` so a ticket upload cannot be silently
 /// truncated.
@@ -450,4 +478,35 @@ pub(crate) fn sized_stream(
             }
         },
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    fn gzip_bytes(data: &[u8]) -> Vec<u8> {
+        let mut encoder =
+            flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        encoder.write_all(data).unwrap();
+        encoder.finish().unwrap()
+    }
+
+    #[tokio::test]
+    async fn gzip_body_decodes_to_original() {
+        let original = b"hello juicebox ".repeat(1024);
+        let body = axum::body::Body::from(gzip_bytes(&original));
+        let decoded = decode_gzip_body(body);
+        let bytes = axum::body::to_bytes(decoded, 64 * 1024 * 1024)
+            .await
+            .unwrap();
+        assert_eq!(bytes.as_ref(), original.as_slice());
+    }
+
+    #[tokio::test]
+    async fn corrupt_gzip_body_fails_instead_of_truncating() {
+        let body = axum::body::Body::from(b"not gzip at all".to_vec());
+        let decoded = decode_gzip_body(body);
+        assert!(axum::body::to_bytes(decoded, 1024).await.is_err());
+    }
 }

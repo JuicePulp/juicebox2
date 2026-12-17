@@ -1,5 +1,5 @@
 import { JuiceboxUploadConfig } from "./upload-config.js"
-const { DIRECT_PART_TARGET, DIRECT_MAX_PART_BYTES, DIRECT_MAX_PARTS, DIRECT_PART_TIMEOUT_MS, DIRECT_MAX_WORKERS, DIRECT_PART_SOFT_SECS, DIRECT_PART_HARD_SECS, DIRECT_PARALLEL_RESERVE_URL, DIRECT_PARALLEL_COMPLETE_URL, DIRECT_COMPLETE_TIMEOUT_MS, TUNER_INTERVAL_MS, lastUploadBps, detectNetTier } = JuiceboxUploadConfig;
+const { DIRECT_PART_TARGET, DIRECT_MAX_PART_BYTES, DIRECT_MAX_PARTS, DIRECT_PART_TIMEOUT_MS, DIRECT_MAX_WORKERS, DIRECT_PART_SOFT_SECS, DIRECT_PART_HARD_SECS, DIRECT_PARALLEL_RESERVE_URL, DIRECT_PARALLEL_COMPLETE_URL, DIRECT_COMPLETE_TIMEOUT_MS, TUNER_INTERVAL_MS, lastUploadBps, detectNetTier, gzipEligible, isKnownCompressed } = JuiceboxUploadConfig;
 import { JuiceboxUploadTweaks } from "./upload-tweaks.js"
 const { tweakEngineEnabled } = JuiceboxUploadTweaks;
 import { JuiceboxApi } from "../core/api.js"
@@ -7,24 +7,139 @@ const { publicFileInfo } = JuiceboxApi;
 import { JuiceboxUploadErrors } from "./upload-errors.js"
 const { parseServerError, classifyFailure, E } = JuiceboxUploadErrors;
 import { JuiceboxCommon } from "./common.js"
-const { LiveProgress, uploadFailure } = JuiceboxCommon;
+const { LiveProgress, uploadFailure, gzipBlob } = JuiceboxCommon;
 import { JuiceboxHttp } from "./http.js"
 const { ensureUploadSession, fetchWithTimeout, xhrSendBytes, directPartHealth } = JuiceboxHttp;
 import { JuiceboxTusParts } from "./tus-parts.js"
 const { fallbackToTus } = JuiceboxTusParts;
 
+/** Gzip only when the runtime supports it and the content is compressible. */
+function gzipUploadCandidate(filename, mimeType) {
+  return typeof CompressionStream !== "undefined" &&
+    gzipEligible(filename, mimeType) &&
+    !isKnownCompressed(filename, mimeType);
+}
+
+/**
+ * Raw octet-stream POST of an already-gzipped blob. Progress arrives in wire
+ * bytes, so it is scaled by the compression ratio and reported in raw bytes:
+ * callers can keep accounting in file offsets. `X-File-Encoding` tells the
+ * server the body is gzip.
+ */
+function sendGzipBytes(uploadUrl, wireBlob, rawSize, ticket, onRawBytes, runState, xhrRef, timeoutMs = 0) {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest;
+    xhrRef.current = request;
+    request.open("POST", uploadUrl, true);
+    request.setRequestHeader("Authorization", `Bearer ${ticket}`);
+    request.setRequestHeader("Content-Type", "application/octet-stream");
+    request.setRequestHeader("X-File-Encoding", "gzip");
+    if (timeoutMs > 0)
+      request.timeout = timeoutMs;
+    let idleTimer = null;
+    const armIdle = () => {
+      clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => {
+        try {
+          request.abort();
+        } catch {}
+      }, 30000);
+    };
+    const clearIdle = () => clearTimeout(idleTimer);
+    request.upload.onprogress = (ev) => {
+      armIdle();
+      if (!ev.lengthComputable || !ev.total || ev.total <= 0)
+        return;
+      if (Number.isFinite(ev.loaded))
+        onRawBytes(Math.min(rawSize, Math.round(ev.loaded * rawSize / ev.total)));
+    };
+    request.onload = () => {
+      clearIdle();
+      resolve({
+        status: request.status,
+        ok: request.status >= 200 && request.status < 300,
+        body: request.responseText
+      });
+    };
+    request.onerror = () => {
+      clearIdle();
+      reject(new Error("Connection to the server was interrupted. Check your connection and try again."));
+    };
+    request.onabort = () => {
+      clearIdle();
+      if (runState.cancelled)
+        reject(new Error("Upload cancelled"));
+      else
+        reject(new Error("Upload was interrupted before completion. Try again."));
+    };
+    request.ontimeout = () => {
+      clearIdle();
+      const error = new Error("This upload part took too long. Retrying at a lower speed.");
+      error.code = "PART_TIMEOUT";
+      reject(error);
+    };
+    armIdle();
+    request.send(wireBlob);
+  });
+}
+
+// Part sizing floors: a part must not be so large that one worker spends the
+// whole XHR timeout on it on a slow link.
+const DIRECT_PART_TARGET_FLOOR = 4 * 1024 * 1024;
+const DIRECT_VERY_SLOW_PART_TARGET = 2 * 1024 * 1024;
+
+/** Network Information API downlink (Mbps) in bytes/sec; zero when unavailable. */
+function downlinkBps() {
+  try {
+    if (typeof navigator === "undefined")
+      return 0;
+    const downlink = navigator.connection?.downlink;
+    return typeof downlink === "number" && downlink > 0 ? downlink * 1e6 / 8 : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** Best-known link rate: learned speed, then downlink, then a tier fallback. */
+function estimateLinkBps() {
+  const known = lastUploadBps();
+  if (known > 0)
+    return known;
+  const downlink = downlinkBps();
+  if (downlink > 0)
+    return downlink;
+  return detectNetTier() === "cellular" ? 256 * 1024 : 512 * 1024;
+}
+
+/** Seconds for one part at `bytes` with `workers` sharing `bps`; Infinity if unknown. */
+function projectedPartSecs(bytes, bps, workers) {
+  if (!(bytes > 0) || !(bps > 0) || !(workers > 0))
+    return Infinity;
+  const secs = bytes / (bps / workers);
+  return Number.isFinite(secs) ? secs : Infinity;
+}
+
 /** Splits the file into server-assigned parts sent by a growing and shrinking pool. Returns `{ abort }`. */
 function startDirectParallelUpload(item, file, controls) {
   const { update } = controls;
   const runState = { cancelled: false };
-  const safe = !!item.safeUpload;
   const liveXhrs = new Set;
   let uploadedBytes = 0;
   const run = (async () => {
     await ensureUploadSession();
+    const estimatedBps = estimateLinkBps();
+    // On a slow link, shrink the part so one worker's part stays inside the
+    // soft limit (and far from the 100 s XHR timeout). At >= ~1 Mbps the
+    // 8 MiB target already fits, so it is left alone; the MAX_PARTS cap still
+    // raises the target for huge files.
+    const targetFloor = estimatedBps < 512 * 1024 ? DIRECT_VERY_SLOW_PART_TARGET : DIRECT_PART_TARGET_FLOOR;
+    const preferredTarget = Math.min(
+      DIRECT_PART_TARGET,
+      Math.max(targetFloor, Math.floor(estimatedBps * DIRECT_PART_SOFT_SECS))
+    );
     const partTarget = Math.min(
       DIRECT_MAX_PART_BYTES,
-      Math.max(DIRECT_PART_TARGET, Math.ceil(file.size / DIRECT_MAX_PARTS))
+      Math.max(preferredTarget, Math.ceil(file.size / DIRECT_MAX_PARTS))
     );
     const numParts = Math.max(2, Math.min(DIRECT_MAX_PARTS, Math.ceil(file.size / partTarget)));
     const reserveRes = await fetchWithTimeout(DIRECT_PARALLEL_RESERVE_URL, {
@@ -125,33 +240,47 @@ function startDirectParallelUpload(item, file, controls) {
     };
     const maxWorkers = Math.min(parts.length, DIRECT_MAX_WORKERS);
     const fixedDefaults = !tweakEngineEnabled();
-    const knownBps = lastUploadBps();
-    const fallbackBps = detectNetTier() === "cellular" ? 256 * 1024 : 512 * 1024;
-    const estimatedBps = knownBps > 0 ? knownBps : fallbackBps;
     let initialWorkers = 1;
     for (let n = 1; n <= maxWorkers; n++) {
-      if (step / (estimatedBps / n) <= DIRECT_PART_SOFT_SECS)
+      if (projectedPartSecs(step, estimatedBps, n) <= DIRECT_PART_SOFT_SECS)
         initialWorkers = n;
     }
     let workerCap = fixedDefaults ? maxWorkers : Math.min(maxWorkers, initialWorkers);
     let slowMode = false;
+    let slowSuccesses = 0;
     const putPart = async (index) => {
       const p = parts[index];
       const blob = file.slice(index * step, Math.min((index + 1) * step, file.size));
-      const maxTries = safe ? 5 : 3;
+      // Compress once per part: every retry re-sends the same bytes, so retry
+      // progress does not depend on a fresh (or failed) compression.
+      let wire = null;
+      if (gzipUploadCandidate(item.filename, item.mimeType)) {
+        try {
+          const gz = await gzipBlob(blob);
+          // Gzip overhead can make tiny parts larger; keep the smaller body.
+          if (gz.size < blob.size)
+            wire = gz;
+        } catch {}
+      }
+      const noteProgress = (n) => {
+        loaded[index] = Math.max(loaded[index], n);
+        report();
+      };
+      const maxTries = 5;
       for (let attemptNum = 0; attemptNum < maxTries; attemptNum++) {
         if (runState.cancelled)
           throw new Error("Upload cancelled");
         const xhrRef = {};
         liveXhrs.add(xhrRef);
         try {
-          const st = await xhrSendBytes(p.upload_url, blob, p.ticket, (n) => {
-            loaded[index] = n;
-            report();
-          }, runState, xhrRef, DIRECT_PART_TIMEOUT_MS);
-          if (st.ok || (safe && st.status === 409)) {
+          const st = wire
+            ? await sendGzipBytes(p.upload_url, wire, blob.size, p.ticket, noteProgress, runState, xhrRef, DIRECT_PART_TIMEOUT_MS)
+            : await xhrSendBytes(p.upload_url, blob, p.ticket, noteProgress, runState, xhrRef, DIRECT_PART_TIMEOUT_MS);
+          if (st.ok) {
             loaded[index] = p.part_size;
             report();
+            if (slowMode)
+              slowSuccesses++;
             return;
           }
           throw new Error(`part ${index} failed: ${st.status}`);
@@ -160,12 +289,15 @@ function startDirectParallelUpload(item, file, controls) {
             throw err;
           if (err?.code === "PART_TIMEOUT") {
             slowMode = true;
+            slowSuccesses = 0;
             workerCap = 1;
           }
-          const health = safe ? await directPartHealth(p.upload_url, p.part_id, p.part_size) : null;
+          const health = await directPartHealth(p.upload_url, p.part_id, p.part_size);
           if (health) {
             loaded[index] = p.part_size;
             report();
+            if (slowMode)
+              slowSuccesses++;
             return;
           }
           if (attemptNum === maxTries - 1)
@@ -235,7 +367,19 @@ function startDirectParallelUpload(item, file, controls) {
       const perWorkerEta = activeWorkers > 0 && rateEwma > 0
         ? step / (rateEwma / activeWorkers)
         : Infinity;
-      if (fixedDefaults || failure || runState.cancelled || slowMode) {
+      if (fixedDefaults || failure || runState.cancelled) {
+        emitDbg();
+        return;
+      }
+      if (slowMode) {
+        // Two clean parts after a timeout prove the lower rate is stable; allow
+        // a second worker only while the projected part time still fits.
+        if (slowSuccesses >= 2 && workerCap < Math.min(2, maxWorkers) &&
+            projectedPartSecs(step, rateEwma, 2) <= DIRECT_PART_SOFT_SECS) {
+          workerCap = 2;
+          slowSuccesses = 0;
+          spawnWorker();
+        }
         emitDbg();
         return;
       }
@@ -279,7 +423,7 @@ function startDirectParallelUpload(item, file, controls) {
           data = await completeRes.json();
           break;
         }
-        if (safe && completeRes.status === 409) {
+        if (completeRes.status === 409) {
           const info = await publicFileInfo(fileId);
           if (info.ok) {
             data = await info.json();
@@ -364,7 +508,7 @@ function startDirectParallelUpload(item, file, controls) {
   };
 }
 
-export { startDirectParallelUpload };
+export { startDirectParallelUpload, gzipUploadCandidate, sendGzipBytes };
 
 /** Public API for JuiceboxDirectParallel. */
 export class JuiceboxDirectParallel {

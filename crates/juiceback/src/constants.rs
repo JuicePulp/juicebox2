@@ -39,7 +39,9 @@ pub const STARTUP_CONFIG_RETRIES: u32 = 3;
 pub const STARTUP_BACKOFF_BASE_SECS: u64 = 2;
 pub const COBALT_FETCH_RATE_LIMIT_PER_MINUTE: u32 = 3;
 
-pub const TUS_DATA_RATE_LIMIT_PER_MINUTE: u32 = 1024;
+/// Tokens per minute for TUS data frames. Sized for >100 Mbps clients sending
+/// small chunks: a 1024/min limit throttled ordinary parallel uploads.
+pub const TUS_DATA_RATE_LIMIT_PER_MINUTE: u32 = 4096;
 pub const FETCH_JOB_TIMEOUT_SECS: u64 = 30 * 60;
 pub const FETCH_EMPTY_RETRY_DELAY_SECS: u64 = 10;
 pub const FETCH_RESCUE_MAX_PASSES: u32 = 30;
@@ -82,5 +84,11 @@ mod tests {
     #[test]
     fn clamp_returns_value_for_empty_allowed() {
         assert_eq!(clamp_to_nearest(24.0, &[]), 24.0);
+    }
+
+    #[test]
+    fn tus_data_rate_covers_parallel_parts() {
+        // The old 1024/min left only 16 tokens per part for a 64-part upload.
+        assert!(u64::from(TUS_DATA_RATE_LIMIT_PER_MINUTE) >= MAX_TUS_PARALLEL_PARTS as u64 * 64);
     }
 }

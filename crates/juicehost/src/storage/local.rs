@@ -6,7 +6,7 @@ use std::{
 
 use bytes::{Bytes, BytesMut};
 use dashmap::DashMap;
-use futures::StreamExt;
+use futures::{StreamExt, TryStreamExt};
 use tokio::io::{AsyncWriteExt, BufWriter};
 
 use super::{
@@ -21,6 +21,11 @@ use crate::{error::StorageError, live::LiveUploads};
 /// matches `LiveUploads::STALE_AFTER`; a published part group with no live
 /// registration and no completed target is safe to remove.
 const ABANDONED_AFTER: Duration = Duration::from_secs(6 * 60 * 60);
+
+/// Flush cadence for streamed writes. Live readers only see bytes that have
+/// been flushed, so this trades a little latency for 4x fewer blocking-pool
+/// hops and flush syscalls than the previous 256 KiB interval.
+const STREAM_FLUSH_INTERVAL: u64 = 1024 * 1024;
 
 #[derive(Debug, Default, Clone, Copy)]
 pub struct CleanupStats {
@@ -643,7 +648,7 @@ impl LocalBackend {
                     .map_err(|e| StorageError::Io(format!("write failed: {e}")))?;
                 // Flush in coarse steps so live readers see progress without flushing on every
                 // chunk.
-                if total.saturating_sub(visible) >= 256 * 1024 {
+                if total.saturating_sub(visible) >= STREAM_FLUSH_INTERVAL {
                     file.flush()
                         .await
                         .map_err(|e| StorageError::Io(format!("flush failed: {e}")))?;
@@ -672,6 +677,10 @@ impl LocalBackend {
         filename: &str,
         part_ids: &[&str],
     ) -> Result<(), StorageError> {
+        // Own the IDs so the async block below does not hold a borrowed
+        // iterator across await points (which trips higher-ranked `Send`
+        // bounds).
+        let part_ids: Vec<String> = part_ids.iter().map(|id| (*id).to_string()).collect();
         let ext = safe_extension(filename);
         let target_path = self
             .path_for(target_id, &ext)
@@ -686,19 +695,23 @@ impl LocalBackend {
         let temp_path = self.temp_path(target_id);
         let started = std::time::Instant::now();
         let result = async {
-            let mut target_file = tokio::fs::OpenOptions::new()
+            let target_file = tokio::fs::OpenOptions::new()
                 .write(true)
                 .create_new(true)
                 .open(&temp_path)
                 .await
                 .map_err(|e| StorageError::Io(format!("create target failed: {e}")))?;
             let mut guard = TempFileGuard::new(temp_path.clone());
+            let target_file = std::sync::Arc::new(target_file);
 
+            // Resolve every part and lay out its destination offset before any
+            // bytes move, so the copies below can run on disjoint ranges.
+            let mut jobs = Vec::with_capacity(part_ids.len());
             let mut dst_off = 0u64;
-            for part_id in part_ids {
+            for part_id in &part_ids {
                 let part_path = self.resolve_path(part_id).ok_or(StorageError::NotFound)?;
                 ensure_not_frozen(self, part_id).await?;
-                let mut part = self.open_regular(&part_path).await?;
+                let part = self.open_regular(&part_path).await?;
                 let meta = part
                     .metadata()
                     .await
@@ -708,10 +721,36 @@ impl LocalBackend {
                         "part {part_id} is not a regular file"
                     )));
                 }
-                dst_off = copy_part_fast(&mut part, &mut target_file, meta.len(), dst_off, part_id)
-                    .await?;
+                jobs.push((part, dst_off, meta.len(), part_id.clone()));
+                dst_off = dst_off.saturating_add(meta.len());
             }
 
+            // Each task writes its own disjoint range with positional I/O, so
+            // tasks never share a file cursor and can run concurrently. The
+            // reflink fast path is still attempted first inside every task.
+            // On non-Unix targets the buffered fallback seeks a shared file
+            // description, so keep that path sequential there.
+            #[cfg(unix)]
+            let parallelism = std::thread::available_parallelism()
+                .map(|n| n.get())
+                .unwrap_or(4);
+            #[cfg(not(unix))]
+            let parallelism = 1;
+            let parallelism = parallelism.min(jobs.len().max(1));
+
+            futures::stream::iter(jobs)
+                .map(|(mut part, offset, len, part_id)| {
+                    let target = std::sync::Arc::clone(&target_file);
+                    async move {
+                        copy_part_fast(&mut part, target.as_ref(), len, offset, &part_id).await
+                    }
+                })
+                .buffer_unordered(parallelism)
+                .try_collect::<Vec<_>>()
+                .await?;
+
+            let mut target_file = std::sync::Arc::try_unwrap(target_file)
+                .map_err(|_| StorageError::Io("concat target still in use".into()))?;
             target_file
                 .flush()
                 .await
@@ -731,7 +770,7 @@ impl LocalBackend {
             started.elapsed()
         );
 
-        for part_id in part_ids {
+        for part_id in &part_ids {
             if let Err(e) = self.delete(part_id, None).await {
                 tracing::warn!("concat: failed to delete part {part_id}: {e}");
             }
@@ -843,7 +882,7 @@ fn try_reflink_range(
 /// then buffered copy.
 async fn copy_part_fast(
     part: &mut tokio::fs::File,
-    target_file: &mut tokio::fs::File,
+    target_file: &tokio::fs::File,
     part_len: u64,
     dst_off: u64,
     part_id: &str,

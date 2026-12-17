@@ -52,6 +52,7 @@ const MIGRATIONS: &[(&str, fn(&Connection) -> Result<()>)] = &[
     ("host_nodes", m19_host_nodes),
     ("files.peer_metadata", m20_files_peer_metadata),
     ("host_api_keys", m21_host_api_keys),
+    ("file_content_index", m22_file_content_index),
 ];
 
 fn m14_ip_geolocation(conn: &Connection) -> Result<()> {
@@ -626,6 +627,24 @@ fn m21_host_api_keys(conn: &Connection) -> Result<()> {
             revoked_at   INTEGER
         );
         CREATE INDEX IF NOT EXISTS idx_host_api_keys_active ON host_api_keys(enabled);",
+    )?;
+    Ok(())
+}
+
+/// Same-user content dedup: (owner, content hash, size) -> file id. Liveness is
+/// resolved by joining `files`/`client_files`, so no expiry cleanup is needed.
+fn m22_file_content_index(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS file_content_index (
+            user_id    TEXT NOT NULL,
+            sha256_hex TEXT NOT NULL,
+            size_bytes INTEGER NOT NULL,
+            file_id    TEXT NOT NULL,
+            expires_at INTEGER NOT NULL DEFAULT 0,
+            created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+            PRIMARY KEY (user_id, sha256_hex, size_bytes)
+        );
+        CREATE INDEX IF NOT EXISTS idx_file_content_index_file ON file_content_index(file_id);",
     )?;
     Ok(())
 }

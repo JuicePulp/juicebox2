@@ -50,13 +50,42 @@ pub(crate) fn backend_request(state: &AppState, url: String) -> reqwest::Request
     }
 }
 
+/// Slower than this is treated as a stalled client, not a slow one: the total
+/// deadline is stretched to fit the declared body at this rate.
+pub(crate) const MIN_SUPPORTED_BODY_RATE_BPS: u64 = 2 * 1024;
+/// Upper bound for the size-derived part of the total deadline.
+pub(crate) const MAX_BODY_TOTAL_DEADLINE: std::time::Duration =
+    std::time::Duration::from_secs(24 * 60 * 60);
+
+/// The configured total is a floor. A known body size stretches it so even a
+/// very slow link can finish, capped at [`MAX_BODY_TOTAL_DEADLINE`]; the
+/// inactivity window remains the real stall guard.
+#[must_use]
+pub(crate) fn effective_body_total(
+    configured: std::time::Duration,
+    declared_bytes: Option<u64>,
+) -> std::time::Duration {
+    let needed = declared_bytes
+        .filter(|bytes| *bytes > 0)
+        .map(|bytes| std::time::Duration::from_secs(bytes.div_ceil(MIN_SUPPORTED_BODY_RATE_BPS)))
+        .unwrap_or_default()
+        .min(MAX_BODY_TOTAL_DEADLINE);
+    configured.max(needed)
+}
+
 pub(crate) fn deadline_body(
     body: Body,
     inactivity: std::time::Duration,
     total: std::time::Duration,
 ) -> Body {
+    let data_stream = body.into_data_stream();
+    // `BodyDataStream`'s `Stream::size_hint` forwards the HTTP body size hint,
+    // so an exact Content-Length is available without naming `http-body` here.
+    let (lower, upper) = futures::Stream::size_hint(&data_stream);
+    let declared = (upper == Some(lower) && lower > 0).then_some(lower as u64);
+    let total = effective_body_total(total, declared);
     let deadline = tokio::time::Instant::now() + total;
-    let stream = futures::stream::unfold(Some(body.into_data_stream()), move |state| async move {
+    let stream = futures::stream::unfold(Some(data_stream), move |state| async move {
         let mut stream = state?;
         let wait = inactivity.min(deadline.saturating_duration_since(tokio::time::Instant::now()));
         if wait.is_zero() {
@@ -341,7 +370,9 @@ pub(crate) fn parse_range(range_val: &str, total_size: u64, max_len: u64) -> Ran
 mod tests {
     use axum::http::HeaderMap;
 
-    use super::{RangeResult, if_none_matches, parse_range};
+    use super::{
+        MAX_BODY_TOTAL_DEADLINE, RangeResult, effective_body_total, if_none_matches, parse_range,
+    };
 
     fn headers(value: &str) -> HeaderMap {
         let mut headers = HeaderMap::new();
@@ -383,5 +414,35 @@ mod tests {
             parse_range("bytes=-40", 10, 16),
             RangeResult::Satisfiable(0, 9)
         );
+    }
+
+    #[test]
+    fn unknown_body_size_keeps_the_configured_total() {
+        let configured = std::time::Duration::from_secs(600);
+        assert_eq!(effective_body_total(configured, None), configured);
+        assert_eq!(effective_body_total(configured, Some(0)), configured);
+    }
+
+    #[test]
+    fn slow_but_alive_body_gets_a_size_derived_total() {
+        let configured = std::time::Duration::from_secs(600);
+        // 96 MiB at the minimum supported rate (~2 KiB/s) needs ~13.6 h, far
+        // past the old flat 600 s.
+        let mib96 = 96 * 1024 * 1024;
+        let total = effective_body_total(configured, Some(mib96));
+        assert_eq!(total, std::time::Duration::from_secs(mib96 / 2048));
+        assert!(total > std::time::Duration::from_secs(2 * 60 * 60));
+    }
+
+    #[test]
+    fn size_derived_total_is_capped() {
+        let configured = std::time::Duration::from_secs(600);
+        assert_eq!(
+            effective_body_total(configured, Some(u64::MAX)),
+            MAX_BODY_TOTAL_DEADLINE
+        );
+        // A configured total above the cap is never reduced.
+        let generous = std::time::Duration::from_secs(48 * 60 * 60);
+        assert_eq!(effective_body_total(generous, Some(u64::MAX)), generous);
     }
 }

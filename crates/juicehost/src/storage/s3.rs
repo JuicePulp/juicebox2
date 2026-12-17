@@ -351,11 +351,15 @@ impl S3Backend {
     ) -> Result<u64, StorageError> {
         let ext = safe_extension(filename);
         let path = Self::object_key(id, &ext);
-        let temp_path = Self::temp_key(id, &ext);
+        // `reserve_id` atomically claims the ID and confirms that no object
+        // exists under it; every writer of `files/{id}.*` must hold this
+        // reservation. Uploading straight to the final key therefore keeps the
+        // no-overwrite guarantee without the temp object and its extra full
+        // server-side copy.
         let reservation = self.reserve_id(id).await?;
         let upload = self
             .client
-            .put_multipart(&temp_path)
+            .put_multipart(&path)
             .await
             .map_err(|e| StorageError::Io(format!("S3 multipart init failed: {e}")));
         let upload = match upload {
@@ -385,23 +389,30 @@ impl S3Backend {
             }
         }
         if let Err(e) = writer.finish().await {
-            if let Err(delete_error) = self.client.delete(&temp_path).await {
-                tracing::warn!(
-                    "failed to remove S3 temp object {} after upload failure: {}",
-                    temp_path,
-                    delete_error
-                );
+            // `finish` aborts the multipart upload when completion fails, but
+            // the failure can be ambiguous (for example a timeout after S3
+            // committed the complete). The reservation guarantees nobody else
+            // wrote this ID, so an object that now exists can only be this
+            // upload: report success. Otherwise release the ID for a retry.
+            match self.stat(id).await {
+                Ok(_) => {
+                    self.release_id(&reservation).await;
+                    return Ok(total);
+                }
+                Err(StorageError::NotFound) => {
+                    self.release_id(&reservation).await;
+                    return Err(StorageError::Io(format!("S3 upload failed: {e}")));
+                }
+                Err(stat_error) => {
+                    // Indeterminate: keep the reservation so a retry cannot
+                    // clobber a possibly published object. The TTL sweep
+                    // reclaims it when the ID is really empty.
+                    tracing::warn!(
+                        "S3 upload for {id} failed ({e}) and its state could not be confirmed ({stat_error}); keeping reservation"
+                    );
+                    return Err(StorageError::Io(format!("S3 upload failed: {e}")));
+                }
             }
-            self.release_id(&reservation).await;
-            return Err(StorageError::Io(format!("S3 upload failed: {e}")));
-        }
-        if let Err(error) = self.client.copy_if_not_exists(&temp_path, &path).await {
-            let _ = self.client.delete(&temp_path).await;
-            self.release_id(&reservation).await;
-            return Err(error.into());
-        }
-        if let Err(e) = self.client.delete(&temp_path).await {
-            tracing::warn!("failed to remove S3 temp object {temp_path}: {e}");
         }
         self.release_id(&reservation).await;
         Ok(total)
@@ -428,6 +439,13 @@ impl S3Backend {
         };
         let mut writer = object_store::WriteMultipart::new(upload);
         let upload_result = async {
+            // `object_store` 0.14 does not expose UploadPartCopy (its
+            // `MultipartUpload::put_part` only accepts a payload), so a true
+            // server-side multipart copy would require hand-rolled SigV4
+            // requests. Instead, resolve every part up front and then overlap
+            // the GETs; `buffered` preserves the order concatenation depends
+            // on.
+            let mut part_locations = Vec::with_capacity(part_ids.len());
             for part_id in part_ids {
                 let prefix = object_store::path::Path::from(format!("files/{part_id}."));
                 let mut list = self.client.list(Some(&prefix));
@@ -437,13 +455,25 @@ impl S3Backend {
                     .ok_or(StorageError::NotFound)?
                     .map_err(|e| StorageError::Io(format!("S3 list failed for {part_id}: {e}")))?;
                 ensure_not_frozen(self, part_id).await?;
+                part_locations.push((part_id.to_string(), obj.location));
+            }
 
-                let get_result =
-                    self.client.get(&obj.location).await.map_err(|e| {
-                        StorageError::Io(format!("S3 get failed for {part_id}: {e}"))
-                    })?;
+            const PART_LOOKAHEAD: usize = 4;
+            let client = Arc::clone(&self.client);
+            let mut parts = futures::stream::iter(part_locations)
+                .map(|(part_id, location)| {
+                    let client = Arc::clone(&client);
+                    async move {
+                        let get_result = client.get(&location).await.map_err(|e| {
+                            StorageError::Io(format!("S3 get failed for {part_id}: {e}"))
+                        })?;
+                        Ok::<_, StorageError>((part_id, get_result.into_stream()))
+                    }
+                })
+                .buffered(PART_LOOKAHEAD);
 
-                let mut stream = get_result.into_stream();
+            while let Some(part) = parts.next().await {
+                let (part_id, mut stream) = part?;
                 while let Some(chunk) = stream.next().await {
                     let chunk = chunk.map_err(|e| {
                         StorageError::Io(format!("S3 read failed for {part_id}: {e}"))
@@ -703,5 +733,175 @@ impl From<object_store::Error> for StorageError {
             | object_store::Error::Precondition { .. } => Self::Conflict,
             error => Self::Io(error.to_string()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use futures::{StreamExt, stream::BoxStream};
+    use object_store::{ObjectStore, memory::InMemory, path::Path};
+
+    use super::*;
+
+    /// `InMemory` matches list prefixes per path segment, while S3 (and the
+    /// backend's `files/{id}.` lookups) match raw string prefixes. Delegate
+    /// everything and only reinterpret `list`.
+    #[derive(Debug)]
+    struct StringPrefixStore(InMemory);
+
+    impl std::fmt::Display for StringPrefixStore {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            write!(f, "string-prefix({})", self.0)
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl ObjectStore for StringPrefixStore {
+        async fn put_opts(
+            &self,
+            location: &Path,
+            payload: object_store::PutPayload,
+            opts: object_store::PutOptions,
+        ) -> object_store::Result<object_store::PutResult> {
+            self.0.put_opts(location, payload, opts).await
+        }
+
+        async fn put_multipart_opts(
+            &self,
+            location: &Path,
+            opts: object_store::PutMultipartOptions,
+        ) -> object_store::Result<Box<dyn object_store::MultipartUpload>> {
+            self.0.put_multipart_opts(location, opts).await
+        }
+
+        async fn get_opts(
+            &self,
+            location: &Path,
+            options: object_store::GetOptions,
+        ) -> object_store::Result<object_store::GetResult> {
+            self.0.get_opts(location, options).await
+        }
+
+        fn delete_stream(
+            &self,
+            locations: BoxStream<'static, object_store::Result<Path>>,
+        ) -> BoxStream<'static, object_store::Result<Path>> {
+            self.0.delete_stream(locations)
+        }
+
+        fn list(
+            &self,
+            prefix: Option<&Path>,
+        ) -> BoxStream<'static, object_store::Result<object_store::ObjectMeta>> {
+            let prefix = prefix.cloned();
+            self.0
+                .list(None)
+                .filter(move |item| {
+                    let keep = match (item, prefix.as_ref()) {
+                        (Ok(meta), Some(prefix)) => {
+                            meta.location.as_ref().starts_with(prefix.as_ref())
+                        }
+                        _ => true,
+                    };
+                    futures::future::ready(keep)
+                })
+                .boxed()
+        }
+
+        async fn list_with_delimiter(
+            &self,
+            prefix: Option<&Path>,
+        ) -> object_store::Result<object_store::ListResult> {
+            self.0.list_with_delimiter(prefix).await
+        }
+
+        async fn copy_opts(
+            &self,
+            from: &Path,
+            to: &Path,
+            options: object_store::CopyOptions,
+        ) -> object_store::Result<()> {
+            self.0.copy_opts(from, to, options).await
+        }
+    }
+
+    fn memory_backend() -> S3Backend {
+        S3Backend {
+            client: Arc::new(StringPrefixStore(InMemory::new())),
+        }
+    }
+
+    async fn keys_under(backend: &S3Backend, prefix: &str) -> Vec<String> {
+        let prefix = Path::from(prefix);
+        let mut list = backend.client.list(Some(&prefix));
+        let mut keys = Vec::new();
+        while let Some(item) = list.next().await {
+            keys.push(item.unwrap().location.to_string());
+        }
+        keys.sort();
+        keys
+    }
+
+    #[tokio::test]
+    async fn concat_preserves_part_order() {
+        let backend = memory_backend();
+        let ids = ["c0", "c1", "c2", "c3", "c4"];
+        let mut expected = Vec::new();
+        for (i, id) in ids.iter().enumerate() {
+            // Different sizes exercise offset-independent GET lookahead.
+            let len = i * 4096 + 1;
+            let data: Vec<u8> = (0..len).map(|b| ((i * 7 + b) % 251) as u8).collect();
+            expected.extend_from_slice(&data);
+            backend
+                .put(id, "p.bin", Bytes::from(data), None)
+                .await
+                .unwrap();
+        }
+
+        backend
+            .concat("merged", "merged.bin", &ids, None)
+            .await
+            .unwrap();
+
+        assert_eq!(
+            backend.get("merged").await.unwrap().data.as_ref(),
+            expected
+        );
+        // Parts and the concat temp object are gone; only the target remains.
+        assert_eq!(keys_under(&backend, "files").await, ["files/merged.bin"]);
+    }
+
+    #[tokio::test]
+    async fn write_stream_publishes_the_final_key_directly() {
+        let backend = memory_backend();
+        let stream = futures::stream::iter([
+            Ok(Bytes::from_static(b"abc")),
+            Ok(Bytes::from_static(b"def")),
+        ]);
+        let written = backend
+            .put_stream("w1", "f.bin", Box::pin(stream), None)
+            .await
+            .unwrap();
+        assert_eq!(written, 6);
+        assert_eq!(backend.get("w1").await.unwrap().data.as_ref(), b"abcdef");
+        // No temp object and no leaked reservation.
+        assert_eq!(keys_under(&backend, "files").await, ["files/w1.bin"]);
+    }
+
+    #[tokio::test]
+    async fn write_stream_does_not_overwrite_an_existing_id() {
+        let backend = memory_backend();
+        backend
+            .put("w2", "f.bin", Bytes::from_static(b"first"), None)
+            .await
+            .unwrap();
+        let stream = futures::stream::once(async { Ok(Bytes::from_static(b"second")) });
+        assert!(matches!(
+            backend
+                .put_stream("w2", "f.bin", Box::pin(stream), None)
+                .await,
+            Err(StorageError::Conflict)
+        ));
+        assert_eq!(backend.get("w2").await.unwrap().data.as_ref(), b"first");
     }
 }

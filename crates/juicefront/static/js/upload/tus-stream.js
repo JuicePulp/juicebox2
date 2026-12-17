@@ -1,26 +1,29 @@
 import { JuiceboxUploadConfig } from "./upload-config.js"
-const { UPLOAD_URL, STREAM_START_CHUNK, STREAM_MIN_CHUNK, STREAM_MAX_CHUNK, STREAM_TARGET_SECS, DIRECT_COMPLETE_TIMEOUT_MS } = JuiceboxUploadConfig;
+const { UPLOAD_URL, STREAM_START_CHUNK, STREAM_MIN_CHUNK, STREAM_MAX_CHUNK, STREAM_TARGET_SECS, REMOTE_STREAM_MAX_BYTES, DIRECT_COMPLETE_TIMEOUT_MS, lastUploadBps, gzipEligible, isKnownCompressed } = JuiceboxUploadConfig;
 import { JuiceboxTus } from "./tus.js"
 const { encodeTusMeta } = JuiceboxTus;
 import { JuiceboxApi } from "../core/api.js"
 const { publicFileInfo } = JuiceboxApi;
 import { JuiceboxCommon } from "./common.js"
-const { LiveProgress, uploadFailure } = JuiceboxCommon;
+const { LiveProgress, uploadFailure, gzipBlob } = JuiceboxCommon;
 import { JuiceboxHttp } from "./http.js"
-const { ensureUploadSession, fetchWithTimeout, reserveQuickLink, waitForReservedFile, createTusSession, tusHealth, healthOffset, SAFE_HEALTH_MS } = JuiceboxHttp;
+const { ensureUploadSession, fetchWithTimeout, reserveQuickLink, waitForReservedFile, createTusSession } = JuiceboxHttp;
 
-// Consecutive PATCH failures tolerated before a stream upload gives up; safe mode doubles it.
+// Consecutive PATCH failures tolerated before a stream upload gives up.
 const STREAM_MAX_FAILURES = 5;
 const STREAM_RETRY_DELAY_MS = 600;
-const STREAM_PATCH_TIMEOUT_MS = 2 * 60 * 1000;
+// Match the edge's ~125 s proxy cutoff; a PATCH must never be the thing that
+// waits for Cloudflare to kill the connection.
+const STREAM_PATCH_TIMEOUT_MS = 110 * 1000;
+// A chunk should never occupy the socket for longer than this at the measured
+// rate, even if the size target says otherwise.
+const STREAM_AIRTIME_SECS = 90;
 
 function startTusStreamUpload(item, file, controls) {
   const { update } = controls;
   const controller = new AbortController;
   const signal = controller.signal;
-  const safe = !!item.safeUpload;
   let tusId = item.tusId || "";
-  let healthTimer = null;
 
   (async () => {
     await ensureUploadSession();
@@ -156,20 +159,6 @@ function startTusStreamUpload(item, file, controls) {
     if (offset > 0)
       progress.set(offset);
     update({ id: item.id, tusOffset: offset });
-    if (safe) {
-      healthTimer = setInterval(async () => {
-        const health = await tusHealth(tusId, signal);
-        if (!health)
-          return;
-        if (health.lost) {
-          serverLost = true;
-          return;
-        }
-        const hOff = healthOffset(health);
-        if (hOff !== null)
-          update({ id: item.id, tusOffset: hOff });
-      }, SAFE_HEALTH_MS);
-    }
 
     const headersFor = (offset) => ({
       "Content-Type": "application/offset+octet-stream",
@@ -180,21 +169,15 @@ function startTusStreamUpload(item, file, controls) {
     });
 
     const discoverOffset = async () => {
-      if (safe && tusId) {
-        const health = await tusHealth(tusId, signal);
-        if (health?.lost)
-          return null;
-        const fromHealth = healthOffset(health);
-        if (fromHealth !== null)
-          return fromHealth;
-      }
       return probeOffset(uploadUrl);
     };
 
-    const patch = (start, end, timeoutMs) => new Promise((resolve, reject) => {
+    const patch = (start, end, timeoutMs, body, gzipped) => new Promise((resolve, reject) => {
       const x = new XMLHttpRequest;
       x.open("PATCH", uploadUrl, true);
       const headers = headersFor(start);
+      if (gzipped)
+        headers["X-File-Encoding"] = "gzip";
       for (const name of Object.keys(headers))
         x.setRequestHeader(name, headers[name]);
       if (timeoutMs)
@@ -230,16 +213,25 @@ function startTusStreamUpload(item, file, controls) {
         cleanup();
         reject(signal.aborted ? new Error("Upload cancelled") : new Error("aborted"));
       };
-      x.send(file.slice(start, end));
+      x.send(body ?? file.slice(start, end));
     });
 
     let failures = 0;
-    let chunkSize = STREAM_START_CHUNK;
+    // Seed from the (decayed, downlink-capped) last-known speed so a slow link
+    // does not start with a chunk that already outlives the PATCH timeout.
+    const seedBps = lastUploadBps();
+    let chunkSize = seedBps > 0
+      ? Math.max(STREAM_MIN_CHUNK, Math.min(STREAM_START_CHUNK, Math.round(seedBps * STREAM_TARGET_SECS)))
+      : STREAM_START_CHUNK;
+    // Gzip is probed on the first chunk (shared logic with tus-parts): known
+    // text starts compressed, known-compressed starts raw, everything else
+    // follows the first ack. CompressionStream is not universal, so guard it.
+    const gzipSupported = typeof CompressionStream !== "undefined";
+    let probeDone = !gzipSupported || gzipEligible(item.filename, item.mimeType) || isKnownCompressed(item.filename, item.mimeType);
+    let useGzip = gzipSupported && gzipEligible(item.filename, item.mimeType);
     let finished = false;
-    const maxStreamFailures = safe ? STREAM_MAX_FAILURES * 2 : STREAM_MAX_FAILURES;
+    const maxStreamFailures = STREAM_MAX_FAILURES * 2;
     const complete = (data) => {
-      if (healthTimer)
-        clearInterval(healthTimer);
       progress.destroy();
       const merged = { ...data };
       if (reserveUrl && !merged.url)
@@ -306,15 +298,18 @@ function startTusStreamUpload(item, file, controls) {
         break;
       if (signal.aborted)
         throw new Error("Upload cancelled");
-      if (safe && serverLost) {
+      if (serverLost) {
         await restartSession();
         continue;
       }
       const end = Math.min(offset + chunkSize, file.size);
       const chunkStarted = performance.now();
+      const chunk = file.slice(offset, end);
+      const gzipped = gzipSupported && (useGzip || !probeDone);
+      const body = gzipped ? await gzipBlob(chunk) : chunk;
       let r;
       try {
-        r = await patch(offset, end, STREAM_PATCH_TIMEOUT_MS);
+        r = await patch(offset, end, STREAM_PATCH_TIMEOUT_MS, body, gzipped);
       } catch (err) {
         if (signal.aborted)
           throw new Error("Upload cancelled");
@@ -323,11 +318,8 @@ function startTusStreamUpload(item, file, controls) {
           throw err;
         const next = await discoverOffset();
         if (next === null) {
-          if (safe) {
-            serverLost = true;
-            continue;
-          }
-          throw err;
+          serverLost = true;
+          continue;
         }
         offset = Math.min(next, file.size);
         progress.set(offset);
@@ -354,25 +346,28 @@ function startTusStreamUpload(item, file, controls) {
         progress.set(offset);
         update({ id: item.id, tusOffset: offset });
         failures = 0;
+        if (!probeDone) {
+          probeDone = true;
+          useGzip = body.size <= chunk.size * 0.9;
+        }
         if (secs > 0.2 && sent > 0) {
           const rate = sent / secs;
-          chunkSize = Math.max(STREAM_MIN_CHUNK, Math.min(STREAM_MAX_CHUNK, Math.round(rate * STREAM_TARGET_SECS)));
+          const target = Math.max(STREAM_MIN_CHUNK, Math.round(rate * STREAM_TARGET_SECS));
+          const airtimeCap = Math.max(1, Math.round(rate * STREAM_AIRTIME_SECS));
+          chunkSize = Math.min(STREAM_MAX_CHUNK, REMOTE_STREAM_MAX_BYTES, target, airtimeCap);
         }
         continue;
       }
       if (r.status === 409) {
         const next = await discoverOffset();
         if (next === null) {
-          if (safe) {
-            serverLost = true;
-            continue;
-          }
-          throw new Error("Upload session was lost");
+          serverLost = true;
+          continue;
         }
         offset = next;
         continue;
       }
-      if (r.status === 404 && safe) {
+      if (r.status === 404) {
         serverLost = true;
         continue;
       }
@@ -391,11 +386,8 @@ function startTusStreamUpload(item, file, controls) {
         throw new Error(`Upload failed: ${r.status}`);
       const next = await discoverOffset();
       if (next === null) {
-        if (safe) {
-          serverLost = true;
-          continue;
-        }
-        throw new Error("Upload session was lost");
+        serverLost = true;
+        continue;
       }
       if (next > offset) {
         offset = next;
@@ -434,8 +426,6 @@ function startTusStreamUpload(item, file, controls) {
     }
     complete(data);
   })().catch((err) => {
-    if (healthTimer)
-      clearInterval(healthTimer);
     if (signal.aborted) {
       update({ id: item.id, state: "cancelled" });
       return;

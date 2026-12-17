@@ -21,7 +21,6 @@ const KEEP_FIELDS = [
   "progress",
   "ttlHours",
   "quickLink",
-  "safeUpload",
   "customHost",
   "uploadMode",
   "createdAt",

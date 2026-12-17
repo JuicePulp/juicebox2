@@ -110,7 +110,8 @@ fn main() {
         let http = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(juiceback::constants::HTTP_CONNECT_TIMEOUT_SECS))
             .pool_idle_timeout(Duration::from_secs(juiceback::constants::HTTP_IDLE_TIMEOUT_SECS))
-            .pool_max_idle_per_host(4)
+            // Keep idle sockets for a full set of parallel TUS parts.
+            .pool_max_idle_per_host(juiceback::constants::MAX_TUS_PARALLEL_PARTS)
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .expect("Failed to build reqwest client");
@@ -218,6 +219,11 @@ fn main() {
         socket
             .set_reuseaddr(true)
             .expect("could not set SO_REUSEADDR on the listener");
+        // Match juicehost: TUS/PATCH frames are many small writes, so Nagle
+        // would add latency to every chunk ack.
+        socket
+            .set_nodelay(true)
+            .expect("could not set TCP_NODELAY on the listener");
         let bind_addr = addr
             .parse()
             .unwrap_or_else(|e| panic!("invalid bind address {addr}: {e}"));
@@ -237,6 +243,16 @@ fn main() {
             let quic_listen: std::net::SocketAddr = format!("{host}:{quic_port}")
                 .parse()
                 .expect("Invalid QUIC address");
+
+            // Advertise the QUIC listener to browsers on the TCP listener only;
+            // without Alt-Svc there is no way to discover HTTP/3.
+            let alt_svc: axum::http::HeaderValue = format!("h3=\":{quic_port}\"; ma=86400")
+                .parse()
+                .expect("valid Alt-Svc header value");
+            let app = app.layer(tower_http::set_header::SetResponseHeaderLayer::overriding(
+                axum::http::header::HeaderName::from_static("alt-svc"),
+                alt_svc,
+            ));
 
             let quic_router = juiceback::routes::build_router(Arc::clone(&state));
             let quic_cert = state.config.quic_cert_path.clone();

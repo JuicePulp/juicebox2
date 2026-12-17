@@ -129,6 +129,30 @@ pub async fn verify_ticket_and_ownership(
     Ok(file)
 }
 
+/// Optional whole-file SHA-256 from a complete request body field, falling
+/// back to the `X-Content-Sha256` header. A malformed value is a client error;
+/// an absent one keeps the request unchanged.
+pub fn requested_content_sha256(
+    headers: &HeaderMap,
+    body_sha256: Option<&str>,
+) -> Result<Option<String>, AppError> {
+    let header = || {
+        headers
+            .get(crate::db::CONTENT_SHA256_HEADER)
+            .and_then(|value| value.to_str().ok())
+    };
+    let raw = body_sha256
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .or_else(|| header().map(str::trim).filter(|value| !value.is_empty()));
+    match raw {
+        Some(raw) => crate::db::normalize_sha256_hex(raw)
+            .map(Some)
+            .ok_or_else(|| AppError::BadRequest("invalid sha256".into())),
+        None => Ok(None),
+    }
+}
+
 /// The middle URL bypasses the viewer page; the last is a direct download.
 pub fn public_urls_for(state: &Arc<AppState>, record: &FileRecord) -> (String, String, String) {
     crate::utils::share_links(

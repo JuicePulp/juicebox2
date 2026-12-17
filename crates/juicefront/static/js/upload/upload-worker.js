@@ -1,10 +1,10 @@
 import { JuiceboxEngine } from "./engine.js";
 import { JuiceboxUploadConfig } from "./upload-config.js"
-const { UPLOAD_URL, setUploadModeHint } = JuiceboxUploadConfig;
+const { UPLOAD_URL, setUploadModeHint, setNetHints, setLearnedSpeedSink } = JuiceboxUploadConfig;
 import { JuiceboxTus } from "./tus.js"
 const { deleteTus, uniqueTusIds } = JuiceboxTus;
 import { JuiceboxUploadErrors } from "./upload-errors.js"
-const { E } = JuiceboxUploadErrors;
+const { E, isResumableError } = JuiceboxUploadErrors;
 import { JuiceboxUploadStore } from "./upload-store.js"
 const { queueItem, queueItemNow, removeQueueItem } = JuiceboxUploadStore;
 const ctx = self;
@@ -50,6 +50,9 @@ function emit(message) {
     }
   }
 }
+// The worker cannot write localStorage; the page that owns the port records
+// the throughput the upload engine learned.
+setLearnedSpeedSink((bps) => emit({ type: "learned-speed", bps }));
 function entryItem(item) {
   if (dismissed.has(item.id))
     return;
@@ -58,18 +61,16 @@ function entryItem(item) {
 function upsert(patch) {
   if (dismissed.has(patch.id))
     return;
-  if (patch.state === "error") {
-    const existing = entries.get(patch.id);
-    const safe = patch.safeUpload ?? existing?.item?.safeUpload;
-    if (safe) {
-      patch = {
-        ...patch,
-        state: "paused",
-        pausedAt: Date.now(),
-        errorCode: 0,
-        errorMessage: ""
-      };
-    }
+  // Only transient failures stay resumable; a general worker error surfaces.
+  if (patch.state === "error" && isResumableError(patch.errorCode)) {
+    patch = {
+      ...patch,
+      state: "paused",
+      pausedAt: Date.now(),
+      autoResume: true,
+      errorCode: 0,
+      errorMessage: ""
+    };
   }
   let entry = entries.get(patch.id);
   if (!entry) {
@@ -142,7 +143,6 @@ function handleEnqueue(msg, _port) {
     progress: Number(base.progress) || 0,
     ttlHours: msg.ttlHours ?? base.ttlHours,
     quickLink: options.quickLink ?? base.quickLink,
-    safeUpload: options.safeUpload ?? base.safeUpload ?? false,
     customHost: options.customHost ?? base.customHost,
     uploadMode: options.uploadMode ?? base.uploadMode,
     tusOffset: Number(base.tusOffset) || 0,
@@ -229,6 +229,9 @@ ctx.onconnect = (event) => {
           idleMs: Date.now() - lastEmitOkAt,
         });
       } catch {}
+    } else if (msg.type === "net-hints") {
+      // The page reads navigator.connection/localStorage; the worker cannot.
+      setNetHints(msg);
     } else if (msg.type === "enqueue") {
       handleEnqueue(msg, port);
     } else if (msg.type === "cancel" && msg.id) {

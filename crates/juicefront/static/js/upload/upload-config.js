@@ -88,6 +88,72 @@ export function setUploadModeHint(mode) {
   if (typeof mode === "string" && mode)
     uploadModeHint = mode;
 }
+// A SharedWorker has neither navigator.connection nor localStorage, so the
+// main thread pushes what it can read into the worker through these hints.
+let netHints = null;
+export function setNetHints(hints) {
+  if (!hints || typeof hints !== "object")
+    return;
+  const downlinkBps = Number(hints.downlinkBps);
+  const rttMs = Number(hints.rttMs);
+  const lastBps = Number(hints.lastBps);
+  netHints = {
+    downlinkBps: Number.isFinite(downlinkBps) && downlinkBps > 0 ? downlinkBps : 0,
+    rttMs: Number.isFinite(rttMs) && rttMs > 0 ? rttMs : 0,
+    effectiveType: typeof hints.effectiveType === "string" ? hints.effectiveType : "",
+    lastBps: Number.isFinite(lastBps) && lastBps > 0 ? lastBps : 0
+  };
+}
+export function getNetHints() {
+  return netHints;
+}
+/** RTT from the pushed hints, else the main thread's Network Information API. */
+function hintRttMs() {
+  if (netHints && netHints.rttMs > 0)
+    return netHints.rttMs;
+  try {
+    const rtt = Number(navigator?.connection?.rtt);
+    return Number.isFinite(rtt) && rtt > 0 ? rtt : 0;
+  } catch {
+    return 0;
+  }
+}
+function hintDownlinkCapBps() {
+  if (netHints && netHints.downlinkBps > 0)
+    return netHints.downlinkBps * 1.5;
+  return downlinkCapBps();
+}
+// tus-parts.js runs in both realms: the main thread can persist directly,
+// while the worker reports the learned speed back to a page that can.
+let learnedSpeedSink = null;
+export function setLearnedSpeedSink(fn) {
+  learnedSpeedSink = typeof fn === "function" ? fn : null;
+}
+export function rememberUploadSpeed(bps) {
+  const value = Number(bps);
+  if (!Number.isFinite(value) || value <= 0)
+    return false;
+  try {
+    localStorage.setItem(LAST_SPEED_KEY, String(value));
+    localStorage.setItem(LAST_SPEED_AT_KEY, JSON.stringify({ v: value, t: Date.now() }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+/** Persist the learned speed here, or hand it to the worker's page when there is no storage. */
+export function reportLearnedSpeed(bps) {
+  const value = Number(bps);
+  if (!Number.isFinite(value) || value <= 0)
+    return;
+  if (learnedSpeedSink) {
+    try {
+      learnedSpeedSink(value);
+      return;
+    } catch {}
+  }
+  rememberUploadSpeed(value);
+}
 export function readUploadMode() {
   if (uploadModeHint)
     return uploadModeHint;
@@ -121,15 +187,6 @@ export function readUploadPassword() {
   const val = document.querySelector("[data-upload-password]")?.value || "";
   return val.trim();
 }
-export function readSafeUploadEnabled() {
-  if (typeof localStorage === "undefined")
-    return false;
-  try {
-    return localStorage.getItem("juicebox_safe_upload") === "true";
-  } catch {
-    return false;
-  }
-}
 // Thresholds and chunk sizes in bytes; the `*_SECS` values are tuning targets, not timeouts.
 export const TUS_THRESHOLD = 30 * 1024 * 1024;
 /** Cloudflare caps proxied request bodies at ~100MB; keep remote streams below it. */
@@ -148,14 +205,61 @@ export const TUS_MAX_PARTS = 32;
 export const PIPELINE_WINDOW = 2;
 export const LAST_SPEED_KEY = "juicebox_last_upload_bps";
 export const TUNER_INTERVAL_MS = 1200;
-export const INITIAL_WORKERS = 2;
+export const INITIAL_WORKERS = 4;
 export const MAX_PART_RUNS = 2;
-export const DIRECT_COMPLETE_TIMEOUT_MS = 5 * 60 * 1000;
-/** Last learned throughput in bytes/sec; zero when unknown. */
-export function lastUploadBps() {
+/** Cloudflare cuts proxied requests near 125 s; keep completions well below that. */
+export const DIRECT_COMPLETE_TIMEOUT_MS = 110 * 1000;
+// tus-parts.js writes only the speed, so record when each value was first seen
+// in a companion key. Legacy values have no timestamp and start aging now.
+const LAST_SPEED_AT_KEY = "juicebox_last_upload_bps_at";
+const SPEED_HINT_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const SPEED_HINT_HALF_LIFE_MS = 14 * 24 * 60 * 60 * 1000;
+/** Downlink is a rough Mbps estimate; allow 1.5x before treating a hint as stale. */
+function downlinkCapBps() {
   try {
+    if (typeof navigator === "undefined")
+      return 0;
+    const downlink = navigator.connection?.downlink;
+    if (typeof downlink !== "number" || !(downlink > 0))
+      return 0;
+    return downlink * 1e6 / 8 * 1.5;
+  } catch {
+    return 0;
+  }
+}
+/** Last learned throughput in bytes/sec, decayed by age and capped by downlink; zero when unknown. */
+export function lastUploadBps() {
+  if (netHints && netHints.lastBps > 0) {
+    const cap = hintDownlinkCapBps();
+    const hint = cap > 0 ? Math.min(netHints.lastBps, cap) : netHints.lastBps;
+    return Number.isFinite(hint) && hint > 0 ? hint : 0;
+  }
+  try {
+    if (typeof localStorage === "undefined")
+      return 0;
     const stored = Number(localStorage.getItem(LAST_SPEED_KEY));
-    return Number.isFinite(stored) && stored > 0 ? stored : 0;
+    if (!Number.isFinite(stored) || stored <= 0)
+      return 0;
+    let ageMs = 0;
+    try {
+      const raw = localStorage.getItem(LAST_SPEED_AT_KEY);
+      let seen = null;
+      try {
+        seen = raw ? JSON.parse(raw) : null;
+      } catch {}
+      const now = Date.now();
+      if (seen && Number(seen.v) === stored && Number.isFinite(Number(seen.t)))
+        ageMs = Math.max(0, now - Number(seen.t));
+      else
+        localStorage.setItem(LAST_SPEED_AT_KEY, JSON.stringify({ v: stored, t: now }));
+    } catch {}
+    if (ageMs >= SPEED_HINT_TTL_MS)
+      return 0;
+    let hint = ageMs > 0 ? stored * Math.pow(0.5, ageMs / SPEED_HINT_HALF_LIFE_MS) : stored;
+    const cap = downlinkCapBps();
+    if (cap > 0)
+      hint = Math.min(hint, cap);
+    return Number.isFinite(hint) && hint > 0 ? hint : 0;
   } catch {
     return 0;
   }
@@ -172,6 +276,14 @@ export function streamsForRate(bytesPerSec) {
 }
 /** Best-effort network class from the Network Information API; unknown counts as wifi. */
 export function detectNetTier() {
+  if (netHints) {
+    const type = netHints.effectiveType;
+    if (type === "slow-2g" || type === "2g" || type === "3g")
+      return "cellular";
+    if (netHints.downlinkBps > 0 && netHints.downlinkBps * 8 / 1e6 < 8)
+      return "cellular";
+    return "wifi";
+  }
   try {
     const c = navigator.connection;
     if (!c)
@@ -202,9 +314,17 @@ export const TIER_CHUNK = {
   ethernet: { start: 8 * 1024 * 1024, max: 64 * 1024 * 1024 }
 };
 
+// High-RTT links lose more to per-request round trips, so smaller parts keep
+// the worker pool busy. The exported TUS_MIN_PART stays 4 MiB for other users.
+const SLOW_RTT_MS = 150;
+const TUS_MIN_PART_SLOW = 2 * 1024 * 1024;
+/** Effective part floor: 2 MiB on a high-RTT link, otherwise TUS_MIN_PART. */
+export function tusPartFloor() {
+  return hintRttMs() >= SLOW_RTT_MS ? TUS_MIN_PART_SLOW : TUS_MIN_PART;
+}
 /** Part count for a fresh TUS upload. Resume state overrides this in the engine. */
 export function tusPartCount(size) {
-  return Math.max(1, Math.min(TUS_MAX_PARTS, PARALLEL_STREAMS * 3, Math.floor(size / TUS_MIN_PART)));
+  return Math.max(1, Math.min(TUS_MAX_PARTS, PARALLEL_STREAMS * 3, Math.floor(size / tusPartFloor())));
 }
 
 /** Upper bound for a part's chunks: at least 4 chunks/part, capped by the tier. */
@@ -241,8 +361,9 @@ export const DIRECT_PARALLEL_THRESHOLD = 16 * 1024 * 1024;
 export const DIRECT_STREAM_THRESHOLD = 64 * 1024 * 1024;
 export const STREAM_START_CHUNK = 4 * 1024 * 1024;
 export const STREAM_MIN_CHUNK = 1024 * 1024;
-export const STREAM_MAX_CHUNK = 16 * 1024 * 1024;
-export const STREAM_TARGET_SECS = 8;
+export const STREAM_MAX_CHUNK = 64 * 1024 * 1024;
+/** Aim for 15 s of airtime per PATCH; the 90 s airtime guard in tus-stream.js caps it further. */
+export const STREAM_TARGET_SECS = 15;
 export const STREAM_PREFER_MAX_BPS = 25 * 1024 * 1024;
 export const DIRECT_PART_TARGET = 8 * 1024 * 1024;
 export const DIRECT_MAX_PART_BYTES = 96 * 1024 * 1024;
@@ -274,13 +395,18 @@ export class JuiceboxUploadConfig {
   static readDefaultTtlHours = readDefaultTtlHours;
   static setUploadModeHint = setUploadModeHint;
   static readUploadMode = readUploadMode;
+  static setNetHints = setNetHints;
+  static getNetHints = getNetHints;
+  static setLearnedSpeedSink = setLearnedSpeedSink;
+  static rememberUploadSpeed = rememberUploadSpeed;
+  static reportLearnedSpeed = reportLearnedSpeed;
   static uploadMethodFor = uploadMethodFor;
   static preferStream = preferStream;
   static readUploadPassword = readUploadPassword;
-  static readSafeUploadEnabled = readSafeUploadEnabled;
   static lastUploadBps = lastUploadBps;
   static streamsForRate = streamsForRate;
   static detectNetTier = detectNetTier;
+  static tusPartFloor = tusPartFloor;
   static tusPartCount = tusPartCount;
   static tusPartMaxChunk = tusPartMaxChunk;
   static tusChunkForRate = tusChunkForRate;

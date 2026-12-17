@@ -1,6 +1,37 @@
-use std::sync::Arc;
+use std::{
+    collections::HashMap,
+    sync::{
+        Arc, LazyLock, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
+};
+
+use futures::StreamExt as _;
+use sha2::{Digest, Sha256};
 
 use crate::state::AppState;
+
+/// Whole-file digests computed while a push streamed. Completion reads and
+/// removes its own entry; entries only outlive a push when the client never
+/// finalizes, so the map is capped instead of growing without bound.
+static PUSH_DIGESTS: LazyLock<Mutex<HashMap<String, String>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// Consumes the server-computed digest for `id`, if this push produced one.
+#[must_use]
+pub fn take_push_digest(id: &str) -> Option<String> {
+    PUSH_DIGESTS.lock().ok()?.remove(id)
+}
+
+fn store_push_digest(id: &str, digest: String) {
+    let Ok(mut digests) = PUSH_DIGESTS.lock() else {
+        return;
+    };
+    if digests.len() >= 1024 {
+        digests.clear();
+    }
+    digests.insert(id.to_string(), digest);
+}
 
 fn normalized_origin(value: &str) -> Option<String> {
     let trimmed = value.trim().trim_end_matches('/');
@@ -49,7 +80,30 @@ pub async fn push_file_streaming(
         percent_encoding::utf8_percent_encode(filename, percent_encoding::NON_ALPHANUMERIC)
             .to_string();
     let url = format!("{target_base}/internal/file/stream/{id}/{encoded_fn}");
-    let stream = tokio_stream::wrappers::ReceiverStream::new(chunk_rx);
+    // The channel carries what storage will receive: decoded bytes on every
+    // gzip path, so this count is the stored size and not the wire size.
+    let pushed_bytes = Arc::new(AtomicU64::new(0));
+    let counter = Arc::clone(&pushed_bytes);
+    // Only a single (non-parallel), unprotected TUS upload has its whole
+    // content flowing through this one push. SHA-256 cannot be combined from
+    // part digests, so parallel parts and encrypted bytes are never hashed.
+    let whole_file = state
+        .tus
+        .get(id)
+        .is_some_and(|upload| upload.part_index.is_none() && upload.password_hash.is_none());
+    let hasher = whole_file.then(|| Arc::new(Mutex::new(Sha256::new())));
+    let hash_writer = hasher.clone();
+    let stream = tokio_stream::wrappers::ReceiverStream::new(chunk_rx).map(move |item| {
+        if let Ok(ref bytes) = item {
+            counter.fetch_add(bytes.len() as u64, Ordering::Relaxed);
+            if let Some(ref slot) = hash_writer
+                && let Ok(mut hasher) = slot.lock()
+            {
+                hasher.update(bytes);
+            }
+        }
+        item
+    });
     let body = reqwest::Body::wrap_stream(stream);
 
     let req_start = std::time::Instant::now();
@@ -72,8 +126,20 @@ pub async fn push_file_streaming(
     let send_time = req_start.elapsed();
 
     if resp.status().is_success() {
-        tracing::debug!("push_stream: id={} url={} send={:?}", id, url, send_time,);
-        tracing::info!("juicehost streaming push: id={id} ok");
+        let bytes = pushed_bytes.load(Ordering::Relaxed);
+        if let Some(slot) = hasher
+            && let Ok(hasher) = slot.lock()
+        {
+            store_push_digest(id, hex::encode(hasher.clone().finalize()));
+        }
+        tracing::debug!(
+            "push_stream: id={} url={} send={:?} bytes={}",
+            id,
+            url,
+            send_time,
+            bytes,
+        );
+        tracing::info!("juicehost streaming push: id={id} ok bytes={bytes}");
         Ok(())
     } else {
         let status = resp.status();

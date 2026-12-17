@@ -90,6 +90,41 @@ export const E = Object.freeze({
   ASSEMBLY_FAILED: 5008,
 });
 
+/**
+ * Codes that describe a transient condition worth resuming: transport
+ * failures, timeouts/stalls, rate limits, expired sessions and server-side
+ * 5xx. Everything else (bad request, too large, blocked, auth, missing) is
+ * terminal and must surface as a hard error instead of a resume prompt.
+ */
+const RESUMABLE_CODES = new Set([
+  E.WORKER_LOST,
+  E.UPLOAD_STALLED,
+  E.IDLE_TIMEOUT,
+  E.UPLOAD_TIMEOUT,
+  E.RETRY_EXHAUSTED,
+  E.TRANSPORT_ERROR,
+  E.NETWORK_ERROR,
+  E.CLOUDFLARE_ERROR,
+  E.GATEWAY_ERROR,
+  E.GATEWAY_TIMEOUT,
+  E.SESSION_EXPIRED,
+  E.CONFLICT,
+  E.RATE_LIMITED,
+  E.SERVER_ERROR,
+  E.SERVER_BUSY,
+  E.SERVER_UNAVAILABLE,
+  E.UPSTREAM_ERROR,
+  E.TUS_ERROR,
+  E.TUS_PATCH_FAILED,
+  E.TUS_OFFSET_MISMATCH,
+  E.TUS_COMPLETE_FAILED,
+  E.PART_FAILED,
+]);
+
+export function isResumableError(code) {
+  return RESUMABLE_CODES.has(Number(code));
+}
+
 /** Integer to legacy name mapping, for logs and human-friendly titles. */
 export const ERROR_NAME = Object.freeze(Object.entries(E).reduce((acc, [name, code]) => {
   acc[code] = name;
@@ -447,6 +482,7 @@ export class JuiceboxUploadErrors {
   static normalizeCode = normalizeCode;
   static parseServerError = parseServerError;
   static classifyFailure = classifyFailure;
+  static isResumableError = isResumableError;
   static formatError = formatError;
   static E = E;
   static ERROR_NAME = ERROR_NAME;

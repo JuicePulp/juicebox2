@@ -113,6 +113,105 @@ impl Default for QuicServerLimits {
     }
 }
 
+/// QUIC transport flow-control knobs for the HTTP/3 listener.
+///
+/// Kept separate from [`QuicServerLimits`] so existing struct literals keep
+/// compiling; pass a customized value with
+/// [`start_quic_server_with_limits_and_transport`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct QuicTransportLimits {
+    /// Parallel bidirectional (request/response) streams per connection.
+    pub max_concurrent_bidi_streams: u32,
+
+    /// Unidirectional streams per connection (control and QPACK).
+    pub max_concurrent_uni_streams: u32,
+
+    /// Receive window for a single stream.
+    pub stream_receive_window: u32,
+
+    /// Receive window for the whole connection.
+    pub receive_window: u32,
+
+    /// Send window for the whole connection.
+    pub send_window: u64,
+}
+
+impl Default for QuicTransportLimits {
+    fn default() -> Self {
+        Self {
+            max_concurrent_bidi_streams: 64,
+            max_concurrent_uni_streams: 16,
+            stream_receive_window: 16 * 1024 * 1024,
+            receive_window: 64 * 1024 * 1024,
+            send_window: 16 * 1024 * 1024,
+        }
+    }
+}
+
+impl QuicTransportLimits {
+    /// Zero means "use the default"; streams are capped at
+    /// [`MAX_CONCURRENT_STREAMS`] and windows at [`MAX_TRANSPORT_WINDOW`].
+    #[must_use]
+    pub fn sanitized(self) -> Self {
+        let defaults = Self::default();
+        Self {
+            max_concurrent_bidi_streams: sanitize_streams(
+                self.max_concurrent_bidi_streams,
+                defaults.max_concurrent_bidi_streams,
+            ),
+            max_concurrent_uni_streams: sanitize_streams(
+                self.max_concurrent_uni_streams,
+                defaults.max_concurrent_uni_streams,
+            ),
+            stream_receive_window: sanitize_window(
+                self.stream_receive_window,
+                defaults.stream_receive_window,
+            ),
+            receive_window: sanitize_window(self.receive_window, defaults.receive_window),
+            send_window: sanitize_window_u64(self.send_window, defaults.send_window),
+        }
+    }
+}
+
+/// Upper bound for concurrent streams per connection.
+pub const MAX_CONCURRENT_STREAMS: u32 = 1024;
+
+/// Upper bound for flow-control windows (1 GiB still fits in a QUIC varint).
+pub const MAX_TRANSPORT_WINDOW: u32 = 1024 * 1024 * 1024;
+
+fn sanitize_streams(value: u32, default: u32) -> u32 {
+    if value == 0 {
+        default
+    } else {
+        value.min(MAX_CONCURRENT_STREAMS)
+    }
+}
+
+fn sanitize_window(value: u32, default: u32) -> u32 {
+    if value == 0 {
+        default
+    } else {
+        value.min(MAX_TRANSPORT_WINDOW)
+    }
+}
+
+fn sanitize_window_u64(value: u64, default: u64) -> u64 {
+    if value == 0 {
+        default
+    } else {
+        value.min(u64::from(MAX_TRANSPORT_WINDOW))
+    }
+}
+
+fn apply_transport_limits(transport: &mut quinn::TransportConfig, limits: QuicTransportLimits) {
+    let limits = limits.sanitized();
+    transport.max_concurrent_bidi_streams(limits.max_concurrent_bidi_streams.into());
+    transport.max_concurrent_uni_streams(limits.max_concurrent_uni_streams.into());
+    transport.stream_receive_window(VarInt::from_u32(limits.stream_receive_window));
+    transport.receive_window(VarInt::from_u32(limits.receive_window));
+    transport.send_window(limits.send_window);
+}
+
 /// Starts QUIC with default limits.
 ///
 /// # Errors
@@ -150,6 +249,34 @@ pub async fn start_quic_server_with_limits(
     cert_path: Option<std::path::PathBuf>,
     limits: QuicServerLimits,
 ) -> Result<(), String> {
+    start_quic_server_with_limits_and_transport(
+        router,
+        addr,
+        shutdown,
+        service_name,
+        cert_path,
+        limits,
+        QuicTransportLimits::default(),
+    )
+    .await
+}
+
+/// Like [`start_quic_server_with_limits`], with explicit QUIC flow-control
+/// limits (raise the windows for high-RTT, multi-part uploads).
+///
+/// # Errors
+///
+/// Returns a description when the certificate, TLS config or UDP endpoint
+/// cannot be created.
+pub async fn start_quic_server_with_limits_and_transport(
+    router: axum::Router,
+    addr: std::net::SocketAddr,
+    shutdown: Arc<Notify>,
+    service_name: &str,
+    cert_path: Option<std::path::PathBuf>,
+    limits: QuicServerLimits,
+    transport_limits: QuicTransportLimits,
+) -> Result<(), String> {
     let (cert_der, key_der) = match cert_path.as_deref() {
         Some(path) => match get_or_generate_cert(path) {
             Ok(pair) => pair,
@@ -186,11 +313,7 @@ pub async fn start_quic_server_with_limits(
         .map_err(|e| format!("invalid QUIC server config: {e}"))?;
 
     let mut transport = quinn::TransportConfig::default();
-    transport.max_concurrent_bidi_streams(16u32.into());
-    transport.max_concurrent_uni_streams(16u32.into());
-    transport.stream_receive_window(VarInt::from_u32(2 * 1024 * 1024));
-    transport.receive_window(VarInt::from_u32(8 * 1024 * 1024));
-    transport.send_window(8 * 1024 * 1024);
+    apply_transport_limits(&mut transport, transport_limits);
     transport.max_idle_timeout(Some(
         limits
             .idle_timeout
@@ -463,6 +586,45 @@ mod tests {
     #[test]
     fn default_idle_timeout_supports_slow_upload_chunks() {
         assert!(QuicServerLimits::default().idle_timeout >= Duration::from_secs(120));
+    }
+
+    #[test]
+    fn transport_defaults_are_raised_for_high_rtt_uploads() {
+        let limits = QuicTransportLimits::default();
+        assert!(limits.max_concurrent_bidi_streams >= 64);
+        assert!(limits.stream_receive_window >= 16 * 1024 * 1024);
+        assert!(limits.receive_window >= 64 * 1024 * 1024);
+        assert!(limits.send_window >= 16 * 1024 * 1024);
+    }
+
+    #[test]
+    fn transport_zero_values_fall_back_to_defaults() {
+        let sanitized = QuicTransportLimits {
+            max_concurrent_bidi_streams: 0,
+            max_concurrent_uni_streams: 0,
+            stream_receive_window: 0,
+            receive_window: 0,
+            send_window: 0,
+        }
+        .sanitized();
+        assert_eq!(sanitized, QuicTransportLimits::default());
+    }
+
+    #[test]
+    fn transport_values_are_clamped() {
+        let sanitized = QuicTransportLimits {
+            max_concurrent_bidi_streams: u32::MAX,
+            max_concurrent_uni_streams: u32::MAX,
+            stream_receive_window: u32::MAX,
+            receive_window: u32::MAX,
+            send_window: u64::MAX,
+        }
+        .sanitized();
+        assert_eq!(sanitized.max_concurrent_bidi_streams, MAX_CONCURRENT_STREAMS);
+        assert_eq!(sanitized.max_concurrent_uni_streams, MAX_CONCURRENT_STREAMS);
+        assert_eq!(sanitized.stream_receive_window, MAX_TRANSPORT_WINDOW);
+        assert_eq!(sanitized.receive_window, MAX_TRANSPORT_WINDOW);
+        assert_eq!(sanitized.send_window, u64::from(MAX_TRANSPORT_WINDOW));
     }
 
     #[test]
