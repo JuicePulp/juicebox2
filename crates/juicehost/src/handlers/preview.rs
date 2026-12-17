@@ -276,6 +276,8 @@ struct PreviewPage {
     display_name: String,
     author: Option<String>,
     size_label: String,
+    /// Raw byte size; Discord's media fetch budget is what the embed gates on.
+    size: u64,
     raw_url: String,
     download_url: String,
     page_url: String,
@@ -376,7 +378,7 @@ fn component_embed_payload(
             "content": format!("```\n{}\n```", truncate_chars(snippet, 1000)),
         }));
     }
-    if embed_gallery_supported(page.kind, &page.extension) {
+    if embed_gallery_supported(page.kind, &page.extension) && media_url_usable(abs_raw) && media_embeddable(page) {
         let mut item = serde_json::json!({ "media": { "url": abs_raw } });
         if let Some(author) = page.author.as_deref() {
             item["description"] = serde_json::Value::String(truncate_chars(author, 80));
@@ -386,7 +388,7 @@ fn component_embed_payload(
             "items": [item],
         }));
     } else if page.kind == PreviewKind::Audio
-        && let Some(url) = audio_video_url
+        && let Some(url) = audio_video_url.filter(|url| media_url_usable(url))
     {
         let mut item = serde_json::json!({ "media": { "url": url } });
         if let Some(author) = page.author.as_deref() {
@@ -441,6 +443,63 @@ fn json_script_payload(value: &serde_json::Value) -> String {
         .replace('>', "\\u003e")
 }
 
+/// Discord rejects a component-embed payload above 3000 bytes (escaped JSON
+/// counts at full length), and media item URLs above 2048 characters.
+const COMPONENT_EMBED_MAX_BYTES: usize = 3000;
+const MEDIA_URL_MAX_CHARS: usize = 2048;
+
+fn media_url_usable(url: &str) -> bool {
+    !url.is_empty() && url.chars().count() <= MEDIA_URL_MAX_CHARS
+}
+
+/// Keeps the media gallery and buttons when the full payload is over budget:
+/// the image is the point of the embed, so text is what gets trimmed.
+fn compact_component_embed(
+    page: &PreviewPage,
+    abs_raw: &str,
+    abs_page: &str,
+    abs_download: &str,
+    audio_video_url: Option<&str>,
+    with_buttons: bool,
+) -> serde_json::Value {
+    let name = truncate_chars(&page.display_name, 40);
+    let meta = truncate_chars(&format!("{} - {}", kind_label(page.kind), page.size_label), 60);
+    let mut container = vec![serde_json::json!({
+        "type": 10,
+        "content": format!("## [{name}]({abs_page})\n{meta}"),
+    })];
+    let media_url = if embed_gallery_supported(page.kind, &page.extension) && media_embeddable(page) {
+        Some(abs_raw)
+    } else if page.kind == PreviewKind::Audio {
+        audio_video_url
+    } else {
+        None
+    };
+    if let Some(url) = media_url.filter(|url| media_url_usable(url)) {
+        let mut item = serde_json::json!({ "media": { "url": url } });
+        if let Some(author) = page.author.as_deref() {
+            item["description"] = serde_json::Value::String(truncate_chars(author, 80));
+        }
+        container.push(serde_json::json!({ "type": 12, "items": [item] }));
+    }
+    if with_buttons && abs_page.len() <= 512 && abs_download.len() <= 512 {
+        container.push(serde_json::json!({
+            "type": 1,
+            "components": [
+                { "type": 2, "style": 5, "url": abs_page, "label": "Open" },
+                { "type": 2, "style": 5, "url": abs_download, "label": "Download" },
+            ],
+        }));
+    }
+    serde_json::json!({
+        "component": {
+            "type": 17,
+            "accent_color": 5793266,
+            "components": container,
+        }
+    })
+}
+
 /// Wraps the embed in its script tag, degrading to a compact heading above 3000
 /// bytes.
 fn component_embed_script(
@@ -453,7 +512,17 @@ fn component_embed_script(
     let mut payload =
         component_embed_payload(page, abs_raw, abs_page, abs_download, audio_video_url);
     let mut serialized = json_script_payload(&payload);
-    if serialized.len() > 3000 {
+    if serialized.len() > COMPONENT_EMBED_MAX_BYTES {
+        // Over budget: keep the media gallery and buttons, trim the text.
+        payload = compact_component_embed(page, abs_raw, abs_page, abs_download, audio_video_url, true);
+        serialized = json_script_payload(&payload);
+    }
+    if serialized.len() > COMPONENT_EMBED_MAX_BYTES {
+        // Still over: buttons cost more than the image is worth losing.
+        payload = compact_component_embed(page, abs_raw, abs_page, abs_download, audio_video_url, false);
+        serialized = json_script_payload(&payload);
+    }
+    if serialized.len() > COMPONENT_EMBED_MAX_BYTES {
         let name = truncate_chars(&page.display_name, 40);
         let meta = truncate_chars(&format!("{} - {}", page.mime, page.size_label), 80);
         payload = serde_json::json!({
@@ -470,6 +539,16 @@ fn component_embed_script(
     format!(
         "<script id=\"discord:component-embed\" type=\"application/json\">\n{serialized}\n</script>"
     )
+}
+
+/// Discord documents a 10 s budget for the whole unfurl *including measuring
+/// every image and video*, not a byte cap. This is a conservative heuristic:
+/// above it the media is dropped so the preview degrades to text instead of
+/// risking a failed unfurl.
+const DISCORD_MEDIA_EMBED_MAX_BYTES: u64 = 8 * 1024 * 1024;
+
+fn media_embeddable(page: &PreviewPage) -> bool {
+    page.size <= DISCORD_MEDIA_EMBED_MAX_BYTES
 }
 
 struct AudioEmbedUrls {
@@ -494,7 +573,7 @@ fn og_tags(
         url = escape_html(abs_page),
     );
     match page.kind {
-        PreviewKind::Video => {
+        PreviewKind::Video if media_embeddable(page) => {
             let _ = write!(
                 tags,
                 "\n<meta property=\"og:video\" content=\"{url}\">\n<meta property=\"og:video:type\" content=\"{mime}\">",
@@ -521,7 +600,7 @@ fn og_tags(
                 );
             }
         }
-        PreviewKind::Image => {
+        PreviewKind::Image if media_embeddable(page) => {
             let _ = write!(
                 tags,
                 "\n<meta property=\"og:image\" content=\"{url}\">",
@@ -531,7 +610,7 @@ fn og_tags(
         _ => {}
     }
     let card = match page.kind {
-        PreviewKind::Image | PreviewKind::Video => "summary_large_image",
+        PreviewKind::Image | PreviewKind::Video if media_embeddable(page) => "summary_large_image",
         PreviewKind::Audio if audio_urls.is_some() => "player",
         _ => "summary",
     };
@@ -1333,6 +1412,7 @@ async fn zip_entry_preview(
                     index.files.len(),
                     human_size(index.total_size())
                 ),
+                size: index.total_size(),
                 raw_url,
                 download_url,
                 page_url,
@@ -1372,6 +1452,7 @@ async fn zip_entry_preview(
                 display_name: entry.entry.name.clone(),
                 author: None,
                 size_label: entry.entry.size.map_or_else(|| "?".to_string(), human_size),
+                size: entry.entry.size.unwrap_or(0),
                 raw_url,
                 download_url,
                 page_url: preview_url,
@@ -1488,6 +1569,7 @@ async fn remote_text_preview(
         display_name,
         author,
         size_label: human_size(size),
+        size,
         raw_url,
         download_url,
         page_url,
@@ -1633,6 +1715,7 @@ async fn preview_file_inner(
                 } else {
                     human_size(total)
                 },
+                size: total,
                 raw_url,
                 download_url,
                 page_url,
@@ -1749,6 +1832,7 @@ async fn preview_file_inner(
         display_name,
         author,
         size_label: human_size(meta.size),
+        size: meta.size,
         raw_url,
         download_url,
         page_url,
@@ -1912,6 +1996,7 @@ mod tests {
             display_name: "My Clip.mp4".into(),
             author: Some("jawed".into()),
             size_label: "1.0 MB".into(),
+            size: 1024 * 1024,
             raw_url: "/f/a.mp4".into(),
             download_url: "/d/a.mp4".into(),
             page_url: "/v/a.mp4".into(),
@@ -1950,6 +2035,7 @@ mod tests {
             display_name: "a.mp4".into(),
             author: None,
             size_label: "1.0 MB".into(),
+            size: 1024 * 1024,
             raw_url: "/f/a.mp4".into(),
             download_url: "/d/a.mp4".into(),
             page_url: "/v/a.mp4".into(),
@@ -1977,6 +2063,7 @@ mod tests {
             display_name: "Song.mp3".into(),
             author: Some("artist".into()),
             size_label: "4.0 MB".into(),
+            size: 4 * 1024 * 1024,
             raw_url: "/f/a.mp3".into(),
             download_url: "/d/a.mp3".into(),
             page_url: "/v/a.mp3".into(),
@@ -2015,6 +2102,7 @@ mod tests {
             display_name: "page.html".into(),
             author: None,
             size_label: "42 B".into(),
+            size: 42,
             raw_url: "/f/a.html".into(),
             download_url: "/d/a.html".into(),
             page_url: "/v/a.html".into(),
@@ -2045,6 +2133,82 @@ mod tests {
         let parsed: serde_json::Value =
             serde_json::from_str(body).expect("component payload stays valid JSON");
         assert!(parsed.to_string().contains("</script>"));
+    }
+
+    #[test]
+    fn component_embed_keeps_media_when_over_budget() {
+        let long_raw = format!("https://f.juicey.dev/f/{}", "a".repeat(1900));
+        let page = PreviewPage {
+            kind: PreviewKind::Image,
+            title: "Big Image - Juicebox²".into(),
+            filename: "big.png".into(),
+            display_name: "Big Image.png".into(),
+            author: Some("someone".into()),
+            size_label: "4.0 MB".into(),
+            size: 4 * 1024 * 1024,
+            raw_url: "/f/big.png".into(),
+            download_url: format!("/d/{}", "b".repeat(480)),
+            page_url: format!("/v/{}", "c".repeat(480)),
+            file_id: "big".into(),
+            mime: "image/png".into(),
+            extension: "png".into(),
+            zip_html: None,
+            text_head: None,
+            uploading: None,
+        };
+        let abs_page = format!("https://f.juicey.dev{}", page.page_url);
+        let abs_download = format!("https://f.juicey.dev{}", page.download_url);
+        let script = component_embed_script(&page, &long_raw, &abs_page, &abs_download, None);
+        let body_start = script.find('>').expect("script open tag") + 1;
+        let body_end = script.find("</script>").expect("script close tag");
+        let body = script[body_start..body_end].trim();
+        let parsed: serde_json::Value =
+            serde_json::from_str(body).expect("component payload stays valid JSON");
+        assert!(body.len() <= COMPONENT_EMBED_MAX_BYTES, "payload {} bytes", body.len());
+        assert!(
+            parsed.to_string().contains(&long_raw),
+            "over-budget payload must keep the media gallery image"
+        );
+    }
+
+    #[test]
+    fn large_media_falls_back_to_text_preview() {
+        let image = |size: u64| PreviewPage {
+            kind: PreviewKind::Image,
+            title: "Photo - Juicebox²".into(),
+            filename: "sample.png".into(),
+            display_name: "sample.png".into(),
+            author: None,
+            size_label: human_size(size),
+            size,
+            raw_url: "/f/sample.png".into(),
+            download_url: "/d/sample.png".into(),
+            page_url: "/v/sample.png".into(),
+            file_id: "sample".into(),
+            mime: "image/png".into(),
+            extension: "png".into(),
+            zip_html: None,
+            text_head: None,
+            uploading: None,
+        };
+        let url = "https://f.juicey.dev/v/Ng6g5AoW.png";
+        let download = "https://f.juicey.dev/d/Ng6g5AoW.png";
+
+        let small = image(512 * 1024);
+        let small_tags = og_tags(&small, url, url, None);
+        assert!(small_tags.contains("og:image"), "{small_tags}");
+        assert!(small_tags.contains("summary_large_image"));
+        let small_payload = component_embed_payload(&small, url, url, download, None);
+        assert!(small_payload.to_string().contains("\"type\":12"));
+        assert!(small_payload.to_string().contains(url));
+
+        let big = image(20 * 1024 * 1024);
+        let big_tags = og_tags(&big, url, url, None);
+        assert!(!big_tags.contains("og:image"), "{big_tags}");
+        assert!(!big_tags.contains("summary_large_image"));
+        assert!(big_tags.contains("og:title") && big_tags.contains("og:description"));
+        let big_payload = component_embed_payload(&big, url, url, download, None);
+        assert!(!big_payload.to_string().contains("\"type\":12"));
     }
 
     #[test]

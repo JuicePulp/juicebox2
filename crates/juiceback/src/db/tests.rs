@@ -1254,3 +1254,238 @@ fn host_api_keys_are_listed_and_revocable() {
     assert_eq!(revoked.revoked_by, "admin");
     assert!(revoked.revoked_at.is_some());
 }
+
+fn content_index_record(id: &str, size: i64, uploaded_at: i64, expires_at: i64) -> FileRecord {
+    let mut record = FileRecord::new(
+        id.into(),
+        format!("{id}.bin"),
+        "application/octet-stream".into(),
+        size,
+        format!("tok-{id}"),
+        uploaded_at,
+        expires_at,
+        None,
+        None,
+    );
+    record.expires_at = expires_at;
+    record
+}
+
+#[test]
+fn content_index_matches_only_same_owner_live_ready_files() {
+    let conn = setup_db();
+    let now = chrono::Utc::now().timestamp();
+    let record = content_index_record("ci-1", 42, now, now + 3600);
+    insert_file(&conn, &record).unwrap();
+    add_client_file(&conn, "user-a", &record).unwrap();
+    record_content_index(&conn, "user-a", "abc123", 42, "ci-1", record.expires_at).unwrap();
+
+    let hit = find_live_content_file(&conn, "user-a", "abc123", 42, now).unwrap();
+    assert_eq!(hit.unwrap().id, "ci-1");
+    // Never leak across users, sizes, or hashes.
+    assert!(
+        find_live_content_file(&conn, "user-b", "abc123", 42, now)
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        find_live_content_file(&conn, "user-a", "abc123", 43, now)
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        find_live_content_file(&conn, "user-a", "def456", 42, now)
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[test]
+fn content_index_ignores_expired_deleted_and_reowned_files() {
+    let conn = setup_db();
+    let now = chrono::Utc::now().timestamp();
+    let record = content_index_record("ci-2", 7, now, now + 60);
+    insert_file(&conn, &record).unwrap();
+    add_client_file(&conn, "user-a", &record).unwrap();
+    record_content_index(&conn, "user-a", "hash-2", 7, "ci-2", record.expires_at).unwrap();
+
+    // Expiry is decided by the live files row, not the stored index copy.
+    assert!(
+        find_live_content_file(&conn, "user-a", "hash-2", 7, now + 60)
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        find_live_content_file(&conn, "user-a", "hash-2", 7, now)
+            .unwrap()
+            .is_some()
+    );
+
+    remove_client_file(&conn, "user-a", "ci-2").unwrap();
+    assert!(
+        find_live_content_file(&conn, "user-a", "hash-2", 7, now)
+            .unwrap()
+            .is_none()
+    );
+    add_client_file(&conn, "user-a", &record).unwrap();
+
+    delete_file(&conn, "ci-2").unwrap();
+    assert!(
+        find_live_content_file(&conn, "user-a", "hash-2", 7, now)
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[test]
+fn content_index_ignores_protected_and_unfinished_files() {
+    let conn = setup_db();
+    let now = chrono::Utc::now().timestamp();
+
+    let mut protected = content_index_record("ci-3", 9, now, now + 600);
+    protected.password_hash = Some("$argon2id$hash".into());
+    insert_file(&conn, &protected).unwrap();
+    add_client_file(&conn, "user-a", &protected).unwrap();
+    record_content_index(&conn, "user-a", "hash-3", 9, "ci-3", protected.expires_at).unwrap();
+    assert!(
+        find_live_content_file(&conn, "user-a", "hash-3", 9, now)
+            .unwrap()
+            .is_none()
+    );
+
+    let mut pending = content_index_record("ci-4", 9, now, now + 600);
+    pending.status = FileRecord::STATUS_UPLOADING.into();
+    insert_file(&conn, &pending).unwrap();
+    add_client_file(&conn, "user-a", &pending).unwrap();
+    record_content_index(&conn, "user-a", "hash-4", 9, "ci-4", pending.expires_at).unwrap();
+    assert!(
+        find_live_content_file(&conn, "user-a", "hash-4", 9, now)
+            .unwrap()
+            .is_none()
+    );
+
+    let peer = FileRecord::new_peer(
+        "ci-peer".into(),
+        "p.bin".into(),
+        "application/octet-stream".into(),
+        9,
+        "tok-peer".into(),
+        now,
+        now + 600,
+        "https://relay.example",
+        "device".into(),
+    );
+    insert_file(&conn, &peer).unwrap();
+    add_client_file(&conn, "user-a", &peer).unwrap();
+    record_content_index(&conn, "user-a", "hash-5", 9, "ci-peer", peer.expires_at).unwrap();
+    assert!(
+        find_live_content_file(&conn, "user-a", "hash-5", 9, now)
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[test]
+fn content_index_refreshes_key_and_prunes_dead_rows() {
+    let conn = setup_db();
+    let now = chrono::Utc::now().timestamp();
+
+    let stale = content_index_record("ci-stale", 3, now, now - 1);
+    insert_file(&conn, &stale).unwrap();
+    record_content_index(
+        &conn,
+        "user-a",
+        "stale-hash",
+        3,
+        "ci-stale",
+        stale.expires_at,
+    )
+    .unwrap();
+
+    let old = content_index_record("ci-old", 5, now, now + 600);
+    insert_file(&conn, &old).unwrap();
+    record_content_index(&conn, "user-a", "same-hash", 5, "ci-old", old.expires_at).unwrap();
+
+    let new = content_index_record("ci-new", 5, now + 10, now + 600);
+    insert_file(&conn, &new).unwrap();
+    add_client_file(&conn, "user-a", &new).unwrap();
+    record_content_index(&conn, "user-a", "same-hash", 5, "ci-new", new.expires_at).unwrap();
+
+    let hit = find_live_content_file(&conn, "user-a", "same-hash", 5, now).unwrap();
+    assert_eq!(hit.unwrap().id, "ci-new");
+    let stale_rows: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM file_content_index WHERE sha256_hex = 'stale-hash'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(stale_rows, 0);
+}
+
+#[test]
+fn sha256_hex_is_normalized_and_validated() {
+    let upper = "AB".repeat(32);
+    assert_eq!(normalize_sha256_hex(&upper).unwrap(), "ab".repeat(32));
+    assert_eq!(
+        normalize_sha256_hex(&format!("  {}  ", "0".repeat(64))).unwrap(),
+        "0".repeat(64)
+    );
+    for bad in ["", "abc", &"z".repeat(64), &"0".repeat(63), &"0".repeat(65)] {
+        assert!(normalize_sha256_hex(bad).is_none(), "accepted {bad:?}");
+    }
+}
+
+#[test]
+fn owned_content_index_registration_matches_preflight_rules() {
+    let conn = setup_db();
+    let now = chrono::Utc::now().timestamp();
+
+    let ready = content_index_record("ci-reg", 11, now, now + 600);
+    insert_file(&conn, &ready).unwrap();
+    add_client_file(&conn, "user-a", &ready).unwrap();
+    assert!(record_owned_content_index(&conn, "user-a", "reg-hash", "ci-reg", now).unwrap());
+    assert_eq!(
+        find_live_content_file(&conn, "user-a", "reg-hash", 11, now)
+            .unwrap()
+            .unwrap()
+            .id,
+        "ci-reg"
+    );
+
+    // Another user cannot register a file they do not own.
+    assert!(!record_owned_content_index(&conn, "user-b", "reg-hash", "ci-reg", now).unwrap());
+    // Expired files are refused at registration time, not just lookup time.
+    assert!(
+        !record_owned_content_index(&conn, "user-a", "reg-hash", "ci-reg", now + 600).unwrap()
+    );
+    // Unknown ids are a no-op.
+    assert!(!record_owned_content_index(&conn, "user-a", "reg-hash", "missing", now).unwrap());
+
+    let mut protected = content_index_record("ci-reg-prot", 11, now, now + 600);
+    protected.password_hash = Some("$argon2id$hash".into());
+    insert_file(&conn, &protected).unwrap();
+    add_client_file(&conn, "user-a", &protected).unwrap();
+    assert!(!record_owned_content_index(&conn, "user-a", "reg-hash", "ci-reg-prot", now).unwrap());
+
+    let mut pending = content_index_record("ci-reg-pending", 11, now, now + 600);
+    pending.status = FileRecord::STATUS_UPLOADING.into();
+    insert_file(&conn, &pending).unwrap();
+    add_client_file(&conn, "user-a", &pending).unwrap();
+    assert!(!record_owned_content_index(&conn, "user-a", "reg-hash", "ci-reg-pending", now).unwrap());
+
+    let peer = FileRecord::new_peer(
+        "ci-reg-peer".into(),
+        "p.bin".into(),
+        "application/octet-stream".into(),
+        11,
+        "tok-peer".into(),
+        now,
+        now + 600,
+        "https://relay.example",
+        "device".into(),
+    );
+    insert_file(&conn, &peer).unwrap();
+    add_client_file(&conn, "user-a", &peer).unwrap();
+    assert!(!record_owned_content_index(&conn, "user-a", "reg-hash", "ci-reg-peer", now).unwrap());
+}

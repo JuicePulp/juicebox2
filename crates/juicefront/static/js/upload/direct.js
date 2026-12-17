@@ -1,5 +1,5 @@
 import { JuiceboxUploadConfig } from "./upload-config.js"
-const { UPLOAD_URL, DIRECT_RESERVE_URL, DIRECT_COMPLETE_URL } = JuiceboxUploadConfig;
+const { UPLOAD_URL, DIRECT_RESERVE_URL, DIRECT_COMPLETE_URL, DIRECT_COMPLETE_TIMEOUT_MS } = JuiceboxUploadConfig;
 import { JuiceboxCompress } from "./compress.js"
 const { compressFile } = JuiceboxCompress;
 import { JuiceboxApi } from "../core/api.js"
@@ -7,11 +7,13 @@ const { publicFileInfo } = JuiceboxApi;
 import { JuiceboxUploadErrors } from "./upload-errors.js"
 const { parseServerError, classifyFailure, ERROR_TEXT, E } = JuiceboxUploadErrors;
 import { JuiceboxCommon } from "./common.js"
-const { LiveProgress, uploadFailure } = JuiceboxCommon;
+const { LiveProgress, uploadFailure, gzipBlob } = JuiceboxCommon;
 import { JuiceboxHttp } from "./http.js"
 const { ensureUploadSession, fetchWithTimeout, reserveQuickLink, waitForReservedFile, xhrSendBytes, directPartHealth } = JuiceboxHttp;
 import { JuiceboxTusParts } from "./tus-parts.js"
 const { fallbackToTus } = JuiceboxTusParts;
+// Shared with the parallel path so both direct paths use one gzip wire format.
+import { gzipUploadCandidate, sendGzipBytes } from "./direct-parallel.js"
 
 function startDirectUpload(item, file, controls) {
   const { update } = controls;
@@ -64,7 +66,6 @@ function startDirectUpload(item, file, controls) {
     if (item.password)
       fd.append("password", item.password);
     fd.append("file", uploadFile);
-    const safe = !!item.safeUpload;
     const progress = new LiveProgress((pct) => {
       update({ id: item.id, progress: Math.min(pct, 99.4) });
     });
@@ -77,7 +78,7 @@ function startDirectUpload(item, file, controls) {
       if (reserveId && reserveDeleteToken) {
         xhr.setRequestHeader("X-Delete-Token", reserveDeleteToken);
       }
-      xhr.timeout = 5 * 60 * 1000;
+      xhr.timeout = DIRECT_COMPLETE_TIMEOUT_MS;
       xhr.upload.onprogress = (ev) => {
         if (!ev.lengthComputable || !ev.total || ev.total <= 0)
           return;
@@ -97,7 +98,7 @@ function startDirectUpload(item, file, controls) {
       };
       xhr.send(fd);
     });
-    const maxAttempts = safe ? 3 : 1;
+    const maxAttempts = 3;
     let result = null;
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       if (runState.cancelled)
@@ -122,7 +123,7 @@ function startDirectUpload(item, file, controls) {
       if (result.status >= 200 && result.status < 300)
         break;
       const retryable = result.status === 0 || result.status === 408 || result.status >= 500;
-      if (!safe || !retryable || attempt === maxAttempts - 1)
+      if (!retryable || attempt === maxAttempts - 1)
         break;
     }
     progress.destroy();
@@ -130,7 +131,7 @@ function startDirectUpload(item, file, controls) {
       update({ id: item.id, state: "cancelled" });
       return;
     }
-    if (safe && result?.status === 409 && reserveId) {
+    if (result?.status === 409 && reserveId) {
       // A 409 after a retry usually means the earlier attempt landed; let the reservation decide.
       const info = await waitForReservedFile(reserveId, waitCtrl.signal, 12000);
       if (info)
@@ -218,9 +219,25 @@ function startDirectUpload(item, file, controls) {
 function startDirectTicketUpload(item, file, controls) {
   const { update } = controls;
   const runState = { cancelled: false };
-  const safe = !!item.safeUpload;
   const xhrRef = { current: null };
   let sentBytes = 0;
+  // Compressed once and reused by every attempt: a retry must re-send the same
+  // bytes, never a different encoding of the file.
+  let gzipBody = null;
+  let gzipChecked = false;
+  const gzippedFile = async () => {
+    if (gzipChecked)
+      return gzipBody;
+    gzipChecked = true;
+    if (!gzipUploadCandidate(item.filename, item.mimeType))
+      return null;
+    try {
+      const gz = await gzipBlob(file);
+      if (gz.size < file.size)
+        gzipBody = gz;
+    } catch {}
+    return gzipBody;
+  };
   const run = (async () => {
     await ensureUploadSession();
     const attempt = async (isRetry) => {
@@ -292,15 +309,21 @@ function startDirectTicketUpload(item, file, controls) {
         update({ id: item.id, progress: Math.min(pct, 99.4) });
       });
       progress.begin(file.size);
+      const wire = await gzippedFile();
+      if (runState.cancelled)
+        throw new Error("Upload cancelled");
+      const noteBytes = (loaded) => {
+        sentBytes = Math.max(sentBytes, loaded);
+        progress.set(loaded);
+      };
       let uploadStatus = null;
-      const maxUploadTries = safe ? 3 : 1;
+      const maxUploadTries = 3;
       for (let uploadTry = 0; uploadTry < maxUploadTries; uploadTry++) {
         try {
-          uploadStatus = await xhrSendBytes(uploadUrl, file, ticket, (loaded) => {
-            sentBytes = Math.max(sentBytes, loaded);
-            progress.set(loaded);
-          }, runState, xhrRef);
-          if (!safe || uploadStatus.ok)
+          uploadStatus = wire
+            ? await sendGzipBytes(uploadUrl, wire, file.size, ticket, noteBytes, runState, xhrRef)
+            : await xhrSendBytes(uploadUrl, file, ticket, noteBytes, runState, xhrRef);
+          if (uploadStatus.ok)
             break;
           const retryableStatus = uploadStatus.status === 408 || uploadStatus.status >= 500;
           if (!retryableStatus || uploadTry === maxUploadTries - 1)
@@ -335,8 +358,13 @@ function startDirectTicketUpload(item, file, controls) {
       progress.destroy();
       if (runState.cancelled)
         throw new Error("Upload cancelled");
-      if (safe && uploadStatus?.status === 409)
-        uploadStatus = { ...uploadStatus, ok: true };
+      if (uploadStatus?.status === 409) {
+        // A 409 can mean an earlier attempt actually landed; only trust it
+        // once the storage host confirms the part exists at its full size.
+        const health = await directPartHealth(uploadUrl, fileId, file.size);
+        if (health)
+          uploadStatus = { status: 200, ok: true, body: JSON.stringify(health) };
+      }
       if ((uploadStatus.status === 401 || uploadStatus.status === 403) && !isRetry) {
         attempt(true);
         return;
@@ -376,7 +404,7 @@ function startDirectTicketUpload(item, file, controls) {
         attempt(true);
         return;
       }
-      if (safe && completeRes.status === 409) {
+      if (completeRes.status === 409) {
         const info = await publicFileInfo(fileId);
         if (info.ok) {
           const data = await info.json();

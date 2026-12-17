@@ -102,6 +102,7 @@ pub async fn patch_upload_handler(
 }
 
 /// Rejects as soon as the cap is exceeded rather than buffering everything.
+#[cfg(test)]
 pub(super) async fn collect_bounded_body(body: Body, cap: usize) -> Result<Vec<u8>, AppError> {
     let mut buf = Vec::new();
     let mut stream = body.into_data_stream();
@@ -115,7 +116,50 @@ pub(super) async fn collect_bounded_body(body: Body, cap: usize) -> Result<Vec<u
     Ok(buf)
 }
 
+/// Decodes gzip frame by frame, so the compressed body is released as it is
+/// consumed instead of sitting in memory next to the decoded chunk. Both the
+/// wire and the decoded size stay capped.
+pub(super) async fn collect_gzip_bounded(
+    body: Body,
+    wire_cap: usize,
+    decoded_cap: usize,
+) -> Result<Bytes, AppError> {
+    use async_compression::tokio::write::GzipDecoder;
+
+    let mut decoder = GzipDecoder::new(Vec::new());
+    let mut stream = body.into_data_stream();
+    let mut wire_total = 0usize;
+    while let Some(frame) = stream.next().await {
+        let chunk = frame.map_err(|_| AppError::BadRequest("patch body stream error".into()))?;
+        wire_total = wire_total.saturating_add(chunk.len());
+        if wire_total > wire_cap {
+            return Err(AppError::PayloadTooLarge);
+        }
+        decoder
+            .write_all(&chunk)
+            .await
+            .map_err(|_| AppError::GzipDecodeFailed)?;
+        if decoder.get_ref().len() > decoded_cap {
+            return Err(AppError::PayloadTooLarge);
+        }
+    }
+    if wire_total == 0 {
+        // An empty PATCH stays a no-op, matching the non-gzip path.
+        return Ok(Bytes::new());
+    }
+    decoder
+        .shutdown()
+        .await
+        .map_err(|_| AppError::GzipDecodeFailed)?;
+    let decoded = decoder.into_inner();
+    if decoded.len() > decoded_cap {
+        return Err(AppError::PayloadTooLarge);
+    }
+    Ok(Bytes::from(decoded))
+}
+
 /// Caps the decoded size, stopping a small body from expanding into a bomb.
+#[cfg(test)]
 pub(super) fn decode_gzip_bounded(raw: Vec<u8>, cap: usize) -> Result<Bytes, AppError> {
     use std::io::Read as _;
     let mut decoder = flate2::read::GzDecoder::new(raw.as_slice());
@@ -238,16 +282,62 @@ async fn patch_upload_handler_impl(
     }
 
     if gzip || protected {
-        // Both paths need the whole chunk in memory; the body cap bounds it.
-        let raw = collect_bounded_body(body, crate::constants::TUS_PATCH_MAX_BYTES).await?;
-        let body_bytes = if gzip && !raw.is_empty() {
-            let cap = crate::constants::TUS_PATCH_MAX_BYTES;
-            tokio::task::spawn_blocking(move || decode_gzip_bounded(raw, cap))
-                .await
-                .map_err(|_| AppError::TaskPanicked("decompression panicked".into()))??
-        } else {
-            Bytes::from(raw)
-        };
+        let cap = crate::constants::TUS_PATCH_MAX_BYTES;
+
+        if protected {
+            // Spooled parts can be the full chunk cap each, so keep at most one
+            // copy in memory: gzip is decoded incrementally and plain bodies go
+            // straight to disk.
+            let new_offset = if gzip {
+                let body_bytes = collect_gzip_bounded(body, cap, cap).await?;
+                if upload_offset == 0
+                    && !body_bytes.is_empty()
+                    && let Err(err) = validate_first_chunk(&state, &filename, &body_bytes)
+                {
+                    discard_session(&state, &id).await;
+                    return Err(err);
+                }
+                let new_offset =
+                    checked_upload_offset(upload_offset, body_bytes.len() as u64, total_length)?;
+                let spool = crate::routes::upload::protected::tus_spool_path(&id);
+                tokio::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(&spool)
+                    .await
+                    .map_err(|e| AppError::Internal(format!("spool failed: {e}")))?
+                    .write_all(&body_bytes)
+                    .await
+                    .map_err(|e| AppError::Internal(format!("spool failed: {e}")))?;
+                new_offset
+            } else {
+                let received = stream_body_to_spool(
+                    &state,
+                    &id,
+                    &filename,
+                    upload_offset,
+                    total_length.saturating_sub(upload_offset),
+                    body,
+                )
+                .await?;
+                checked_upload_offset(upload_offset, received, total_length)?
+            };
+            return advance_and_maybe_complete(
+                &state,
+                &id,
+                new_offset,
+                &headers,
+                session_id.as_deref(),
+                part_index,
+                reserve_override,
+                reservation_token_override,
+            )
+            .await;
+        }
+
+        // Gzip direct push: decode frame by frame so the compressed body is
+        // not held next to the decoded chunk.
+        let body_bytes = collect_gzip_bounded(body, cap, cap).await?;
         let chunk_len = body_bytes.len() as u64;
         let new_offset = checked_upload_offset(upload_offset, chunk_len, total_length)?;
 
@@ -255,49 +345,33 @@ async fn patch_upload_handler_impl(
             && !body_bytes.is_empty()
             && let Err(err) = validate_first_chunk(&state, &filename, &body_bytes)
         {
-            state.tus.remove(&id);
-            state.tus_senders.remove(&id);
-            let spool = crate::routes::upload::protected::tus_spool_path(&id);
-            let _ = tokio::fs::remove_file(&spool).await;
+            discard_session(&state, &id).await;
             return Err(err);
         }
 
-        if protected {
-            let spool = crate::routes::upload::protected::tus_spool_path(&id);
-            tokio::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(&spool)
-                .await
-                .map_err(|e| AppError::Internal(format!("spool failed: {e}")))?
-                .write_all(&body_bytes)
-                .await
-                .map_err(|e| AppError::Internal(format!("spool failed: {e}")))?;
-        } else {
-            {
-                let mut upload = state.tus.get_mut(&id).ok_or(AppError::TusSessionNotFound)?;
-                if let Some(rx) = upload.push_rx.take() {
-                    drop(upload);
-                    spawn_push_task(&state, &id, rx);
-                }
+        {
+            let mut upload = state.tus.get_mut(&id).ok_or(AppError::TusSessionNotFound)?;
+            if let Some(rx) = upload.push_rx.take() {
+                drop(upload);
+                spawn_push_task(&state, &id, rx);
             }
-            let sender = state
-                .tus_senders
-                .get(&id)
-                .ok_or(AppError::TusSessionNotFound)?
-                .clone();
-            let send_start = std::time::Instant::now();
-            if sender.send(Ok(body_bytes)).await.is_err() {
-                drop(sender);
-                abort_session(&state, &id).await;
-                return Err(AppError::TusSessionNotFound);
-            }
-            tracing::debug!(
-                "tus patch: chunk_stream took {:?} ({chunk_len} bytes)",
-                send_start.elapsed()
-            );
-            drop(sender);
         }
+        let sender = state
+            .tus_senders
+            .get(&id)
+            .ok_or(AppError::TusSessionNotFound)?
+            .clone();
+        let send_start = std::time::Instant::now();
+        if sender.send(Ok(body_bytes)).await.is_err() {
+            drop(sender);
+            abort_session(&state, &id).await;
+            return Err(AppError::TusSessionNotFound);
+        }
+        tracing::debug!(
+            "tus patch: chunk_stream took {:?} ({chunk_len} bytes)",
+            send_start.elapsed()
+        );
+        drop(sender);
 
         return advance_and_maybe_complete(
             &state,
@@ -354,6 +428,97 @@ fn validate_first_chunk(
     .map_or(Ok(()), Err)
 }
 
+/// Drops a session whose first chunk was rejected, including any spool.
+async fn discard_session(state: &Arc<AppState>, id: &str) {
+    state.tus.remove(id);
+    state.tus_senders.remove(id);
+    let spool = crate::routes::upload::protected::tus_spool_path(id);
+    let _ = tokio::fs::remove_file(&spool).await;
+}
+
+/// Streams the body straight into the protected spool instead of buffering a
+/// whole part. On failure the spool is rolled back to its previous length, so a
+/// resumed PATCH cannot append duplicate bytes.
+async fn stream_body_to_spool(
+    state: &Arc<AppState>,
+    id: &str,
+    filename: &str,
+    upload_offset: u64,
+    max_chunk: u64,
+    body: Body,
+) -> Result<u64, AppError> {
+    let mut stream = body.into_data_stream();
+    let mut pending: Option<Bytes> = None;
+    if upload_offset == 0 {
+        // Peek one frame so a blocked file is rejected before anything is spooled.
+        while let Some(frame) = stream.next().await {
+            let chunk =
+                frame.map_err(|_| AppError::BadRequest("patch body stream error".into()))?;
+            if chunk.is_empty() {
+                continue;
+            }
+            if let Err(err) = validate_first_chunk(state, filename, &chunk) {
+                discard_session(state, id).await;
+                return Err(err);
+            }
+            pending = Some(chunk);
+            break;
+        }
+    }
+
+    let spool = crate::routes::upload::protected::tus_spool_path(id);
+    let mut file = tokio::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&spool)
+        .await
+        .map_err(|e| AppError::Internal(format!("spool failed: {e}")))?;
+    let start_len = file
+        .metadata()
+        .await
+        .map_err(|e| AppError::Internal(format!("spool failed: {e}")))?
+        .len();
+
+    let mut received: u64 = 0;
+    let result = async {
+        loop {
+            let chunk = match pending.take() {
+                Some(chunk) => chunk,
+                None => match stream.next().await {
+                    Some(frame) => {
+                        frame.map_err(|_| AppError::BadRequest("patch body stream error".into()))?
+                    }
+                    None => break,
+                },
+            };
+            if chunk.is_empty() {
+                continue;
+            }
+            received = received.saturating_add(chunk.len() as u64);
+            if received > max_chunk || received > crate::constants::TUS_PATCH_MAX_BYTES as u64 {
+                return Err(AppError::PayloadTooLarge);
+            }
+            file.write_all(&chunk)
+                .await
+                .map_err(|e| AppError::Internal(format!("spool failed: {e}")))?;
+        }
+        Ok(())
+    }
+    .await;
+
+    if let Err(err) = result {
+        if let Err(rollback) = file.set_len(start_len).await {
+            tracing::warn!("tus spool rollback failed for {id}: {rollback}");
+        }
+        if start_len == 0 {
+            drop(file);
+            let _ = tokio::fs::remove_file(&spool).await;
+        }
+        return Err(err);
+    }
+    Ok(received)
+}
+
 /// Records `upload.offset` after each accepted frame, so a reconnect resumes at
 /// the last frame handed to the push task.
 async fn stream_patch_body(
@@ -368,6 +533,9 @@ async fn stream_patch_body(
     let mut stream = body.into_data_stream();
     let mut received: u64 = 0;
     let mut pending: Option<Bytes> = None;
+    // The offset must be recorded per frame for resumability, but the wall
+    // clock does not need to be read that often.
+    let mut last_activity_update = std::time::Instant::now();
 
     if upload_offset == 0 {
         // Peek one frame so a blocked file is rejected before the push task starts.
@@ -438,7 +606,10 @@ async fn stream_patch_body(
         if let Some(mut upload) = state.tus.get_mut(id) {
             // Recorded per frame so an aborted stream keeps a resumable offset.
             upload.offset = new_offset;
-            upload.last_activity = chrono::Utc::now().timestamp();
+            if last_activity_update.elapsed() >= std::time::Duration::from_secs(1) {
+                upload.last_activity = chrono::Utc::now().timestamp();
+                last_activity_update = std::time::Instant::now();
+            }
         }
     }
 
@@ -522,10 +693,12 @@ async fn advance_and_maybe_complete(
             token: meta.delete_token.clone(),
         },
     );
+    // Optional dedup hint from the client; the finalize PATCH carries it.
+    let content_sha256 = super::completion::content_sha256_from_headers(headers);
     let response = if let (Some(sid), Some(pi)) = (session_id, part_index) {
-        complete_parallel_part(state, meta, sid, pi).await
+        complete_parallel_part(state, meta, sid, pi, content_sha256).await
     } else {
-        complete_tus_upload(state, meta).await
+        complete_tus_upload(state, meta, content_sha256).await
     };
 
     match response {
@@ -564,4 +737,81 @@ fn offset_response(new_offset: u64) -> Response {
         .header("Tus-Resumable", "1.0.0")
         .body(axum::body::Body::empty())
         .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+#[cfg(test)]
+mod tests {
+    use futures::stream;
+
+    use super::*;
+
+    fn gzip_wire(data: &[u8]) -> Vec<u8> {
+        use std::io::Write as _;
+        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        encoder.write_all(data).unwrap();
+        encoder.finish().unwrap()
+    }
+
+    fn body_from(frames: Vec<Bytes>) -> Body {
+        Body::from_stream(stream::iter(frames.into_iter().map(Ok::<_, axum::Error>)))
+    }
+
+    #[tokio::test]
+    async fn gzip_stream_decode_roundtrip_multi_frame() {
+        let original = b"the quick brown fox jumps over the lazy dog. ".repeat(4000);
+        let wire = gzip_wire(&original);
+        let frames: Vec<Bytes> = wire.chunks(7919).map(Bytes::copy_from_slice).collect();
+
+        let decoded = collect_gzip_bounded(body_from(frames), wire.len(), 1 << 20)
+            .await
+            .unwrap();
+
+        assert_eq!(decoded.as_ref(), original.as_slice());
+    }
+
+    #[tokio::test]
+    async fn gzip_stream_decode_rejects_zip_bomb() {
+        let wire = gzip_wire(&vec![0_u8; 1024 * 1024]);
+        assert!(wire.len() < 4096);
+
+        let err = collect_gzip_bounded(body_from(vec![Bytes::from(wire)]), 1 << 20, 1024)
+            .await
+            .unwrap_err();
+
+        assert!(matches!(err, AppError::PayloadTooLarge));
+    }
+
+    #[tokio::test]
+    async fn gzip_stream_decode_rejects_wire_over_cap() {
+        let wire = gzip_wire(b"some incompressible-ish payload");
+        let len = wire.len();
+
+        let err = collect_gzip_bounded(body_from(vec![Bytes::from(wire)]), len - 1, 1 << 20)
+            .await
+            .unwrap_err();
+
+        assert!(matches!(err, AppError::PayloadTooLarge));
+    }
+
+    #[tokio::test]
+    async fn gzip_stream_decode_rejects_corrupt_input() {
+        let err = collect_gzip_bounded(
+            body_from(vec![Bytes::from_static(b"definitely not gzip")]),
+            1 << 20,
+            1 << 20,
+        )
+        .await
+        .unwrap_err();
+
+        assert!(matches!(err, AppError::GzipDecodeFailed));
+    }
+
+    #[tokio::test]
+    async fn gzip_stream_decode_empty_body_is_a_noop() {
+        let decoded = collect_gzip_bounded(body_from(Vec::new()), 1 << 20, 1 << 20)
+            .await
+            .unwrap();
+
+        assert!(decoded.is_empty());
+    }
 }

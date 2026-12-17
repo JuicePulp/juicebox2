@@ -2,6 +2,7 @@ import { JuiceboxUploadConfig } from "./upload-config.js"
 const { UPLOAD_URL, RESERVE_URL } = JuiceboxUploadConfig;
 import { JuiceboxApi } from "../core/api.js"
 const { publicFileInfo } = JuiceboxApi;
+import { sendBytesStreaming } from "./stream-body.js"
 
 // 520-524 are Cloudflare origin failures and behave like 502-504 for retries.
 function isTransientStatus(status) {
@@ -47,7 +48,9 @@ async function fetchWithRetry(input, init, maxRetries = 3, baseDelayMs = 1000, t
   }
   throw lastErr;
 }
-const FETCH_TIMEOUT_MS = 30000;
+// Slow create/health calls can spend most of their time in RTT; 45 s stays
+// below the edge's proxy cutoff while giving high-latency links room.
+const FETCH_TIMEOUT_MS = 45000;
 let sessionBootstrap = null;
 
 /**
@@ -278,7 +281,7 @@ async function reserveQuickLink(item, signal) {
 }
 
 /** Raw octet-stream POST with a one-shot ticket; an idle watchdog aborts after 30 s without progress. */
-function xhrSendBytes(uploadUrl, blob, ticket, onBytes, runState, xhrRef, timeoutMs = 0) {
+function xhrSendBytesLegacy(uploadUrl, blob, ticket, onBytes, runState, xhrRef, timeoutMs = 0) {
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest;
     xhrRef.current = request;
@@ -331,6 +334,84 @@ function xhrSendBytes(uploadUrl, blob, ticket, onBytes, runState, xhrRef, timeou
     };
     armIdle();
     request.send(blob);
+  });
+}
+
+/**
+ * Streams the body through fetch where the browser allows it (a duplex:"half"
+ * stream body over HTTP/2+), keeping the XHR path above as a one-shot
+ * fallback. The signature and `{ status, ok, body }` result are unchanged for
+ * direct.js and direct-parallel.js.
+ */
+function xhrSendBytes(uploadUrl, blob, ticket, onBytes, runState, xhrRef, timeoutMs = 0) {
+  const headers = {
+    "Authorization": `Bearer ${ticket}`,
+    "Content-Type": "application/octet-stream"
+  };
+  const ctrl = new AbortController;
+  // The callers abort through xhrRef.current; an AbortController exposes the
+  // same abort() method the XHR path relies on.
+  xhrRef.current = ctrl;
+  let timedOut = false;
+  let sentBytes = 0;
+  let idleTimer = null;
+  let timeoutTimer = null;
+  const clearTimers = () => {
+    clearTimeout(idleTimer);
+    clearTimeout(timeoutTimer);
+  };
+  const onTimeout = () => {
+    timedOut = true;
+    try {
+      ctrl.abort();
+    } catch {}
+  };
+  const armIdle = () => {
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(onTimeout, 30000);
+  };
+  if (timeoutMs > 0)
+    timeoutTimer = setTimeout(onTimeout, timeoutMs);
+  armIdle();
+  const attempt = async () => {
+    try {
+      return await sendBytesStreaming(uploadUrl, {
+        headers,
+        blob,
+        onProgress: (sent) => {
+          sentBytes = sent;
+          armIdle();
+          onBytes(sent);
+        },
+        signal: ctrl.signal
+      });
+    } catch (err) {
+      if (runState.cancelled)
+        throw new Error("Upload cancelled");
+      if (timedOut) {
+        const error = new Error("This upload part took too long. Retrying at a lower speed.");
+        error.code = "PART_TIMEOUT";
+        throw error;
+      }
+      if (err && err.name === "AbortError")
+        throw new Error("Upload was interrupted before completion. Try again.");
+      throw new Error("Connection to the server was interrupted. Check your connection and try again.");
+    } finally {
+      clearTimers();
+    }
+  };
+  return attempt().then((result) => {
+    if (result)
+      return result;
+    if (runState.cancelled)
+      throw new Error("Upload cancelled");
+    // A fallback after bytes already left the client would resend the blob and
+    // risk a duplicate write; surface it as a retryable failure instead.
+    if (sentBytes > 0)
+      throw new Error("Connection to the server was interrupted. Check your connection and try again.");
+    // Streaming was unsupported or the runtime refused it with a TypeError
+    // before any response: fall back to XHR exactly once.
+    return xhrSendBytesLegacy(uploadUrl, blob, ticket, onBytes, runState, xhrRef, timeoutMs);
   });
 }
 

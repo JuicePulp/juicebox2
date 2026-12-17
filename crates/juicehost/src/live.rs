@@ -1,6 +1,9 @@
 use std::{
     collections::BTreeMap,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -15,6 +18,28 @@ pub struct LiveUploads {
     parts: Arc<DashMap<String, String>>,
 }
 
+/// Per-target (single) or per-part byte counters. The streaming hot path only
+/// touches these atomics; the topology below is read when a snapshot is built.
+#[derive(Default)]
+struct Progress {
+    written: AtomicU64,
+    ready: AtomicBool,
+}
+
+impl Progress {
+    fn add(&self, bytes: u64) {
+        self.written.fetch_add(bytes, Ordering::Relaxed);
+    }
+
+    fn written(&self) -> u64 {
+        self.written.load(Ordering::Relaxed)
+    }
+
+    fn ready(&self) -> bool {
+        self.ready.load(Ordering::Relaxed)
+    }
+}
+
 struct LiveUpload {
     target_id: String,
     filename: String,
@@ -22,11 +47,16 @@ struct LiveUpload {
     total_size: u64,
     state: Mutex<LiveState>,
     changed: Notify,
-    touched: Mutex<Instant>,
+    /// `touched` is milliseconds since `start`; an atomic keeps the per-chunk
+    /// progress path off the mutex.
+    start: Instant,
+    touched: AtomicU64,
+    single: Progress,
+    parts_progress: DashMap<String, Arc<Progress>>,
 }
 
 enum LiveState {
-    Single { written: u64, ready: bool },
+    Single,
     Parts(BTreeMap<u64, LivePart>),
 }
 
@@ -34,8 +64,21 @@ struct LivePart {
     id: String,
     offset: u64,
     length: u64,
-    written: u64,
-    ready: bool,
+    progress: Arc<Progress>,
+}
+
+impl LivePart {
+    fn written(&self) -> u64 {
+        if self.progress.ready() {
+            self.length
+        } else {
+            self.progress.written().min(self.length)
+        }
+    }
+
+    fn ready(&self) -> bool {
+        self.progress.ready()
+    }
 }
 
 /// Progress for one target; `uploaded` counts written bytes, `available` is the
@@ -99,21 +142,57 @@ impl LiveWriter {
 }
 
 impl LiveUpload {
-    fn touch(&self) {
-        if let Ok(mut touched) = self.touched.lock() {
-            *touched = Instant::now();
+    fn new(
+        target_id: String,
+        filename: String,
+        mime: String,
+        total_size: u64,
+        state: LiveState,
+    ) -> Self {
+        Self {
+            target_id,
+            filename,
+            mime,
+            total_size,
+            state: Mutex::new(state),
+            changed: Notify::new(),
+            start: Instant::now(),
+            touched: AtomicU64::new(0),
+            single: Progress::default(),
+            parts_progress: DashMap::new(),
         }
     }
 
-    fn is_stale(&self) -> bool {
+    fn touch(&self) {
         self.touched
-            .lock()
-            .is_ok_and(|touched| touched.elapsed() >= STALE_AFTER)
+            .store(self.start.elapsed().as_millis() as u64, Ordering::Relaxed);
+    }
+
+    fn is_stale(&self) -> bool {
+        let idle_ms = self
+            .start
+            .elapsed()
+            .as_millis()
+            .saturating_sub(u128::from(self.touched.load(Ordering::Relaxed)));
+        idle_ms >= STALE_AFTER.as_millis()
     }
 
     fn notify(&self) {
         self.touch();
         self.changed.notify_waiters();
+    }
+
+    fn single_progress(&self) -> (u64, bool) {
+        let written = self.single.written();
+        let ready = self.single.ready();
+        let uploaded = if ready {
+            self.total_size.max(written)
+        } else if self.total_size > 0 {
+            written.min(self.total_size)
+        } else {
+            written
+        };
+        (uploaded, ready)
     }
 }
 
@@ -133,33 +212,19 @@ impl LiveUploads {
         }
         match self.uploads.get(id) {
             Some(entry) => {
-                let upload = entry.value();
+                let upload = Arc::clone(entry.value());
+                drop(entry);
                 if upload.total_size == 0 && total_size > 0 {
-                    let state = upload
-                        .state
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    let written = match &*state {
-                        LiveState::Single { written, .. } => *written,
-                        LiveState::Parts(_) => 0,
-                    };
-                    let new = Arc::new(LiveUpload {
-                        target_id: id.to_string(),
-                        filename: filename.to_string(),
-                        mime: mime.to_string(),
+                    let written = upload.single.written();
+                    let new = LiveUpload::new(
+                        id.to_string(),
+                        filename.to_string(),
+                        mime.to_string(),
                         total_size,
-                        state: Mutex::new(LiveState::Single {
-                            written,
-                            ready: false,
-                        }),
-                        changed: Notify::new(),
-                        touched: Mutex::new(Instant::now()),
-                    });
-                    // release both guards before inserting; DashMap is not reentrant on the same
-                    // shard
-                    drop(state);
-                    drop(entry);
-                    self.uploads.insert(id.to_string(), new);
+                        LiveState::Single,
+                    );
+                    new.single.written.store(written, Ordering::Relaxed);
+                    self.uploads.insert(id.to_string(), Arc::new(new));
                 } else {
                     upload.touch();
                 }
@@ -167,18 +232,13 @@ impl LiveUploads {
             None => {
                 self.uploads.insert(
                     id.to_string(),
-                    Arc::new(LiveUpload {
-                        target_id: id.to_string(),
-                        filename: filename.to_string(),
-                        mime: mime.to_string(),
+                    Arc::new(LiveUpload::new(
+                        id.to_string(),
+                        filename.to_string(),
+                        mime.to_string(),
                         total_size,
-                        state: Mutex::new(LiveState::Single {
-                            written: 0,
-                            ready: false,
-                        }),
-                        changed: Notify::new(),
-                        touched: Mutex::new(Instant::now()),
-                    }),
+                        LiveState::Single,
+                    )),
                 );
             }
         }
@@ -201,15 +261,13 @@ impl LiveUploads {
             .uploads
             .entry(target_id.to_string())
             .or_insert_with(|| {
-                Arc::new(LiveUpload {
-                    target_id: target_id.to_string(),
-                    filename: filename.to_string(),
-                    mime: mime.to_string(),
+                Arc::new(LiveUpload::new(
+                    target_id.to_string(),
+                    filename.to_string(),
+                    mime.to_string(),
                     total_size,
-                    state: Mutex::new(LiveState::Parts(BTreeMap::new())),
-                    changed: Notify::new(),
-                    touched: Mutex::new(Instant::now()),
-                })
+                    LiveState::Parts(BTreeMap::new()),
+                ))
             })
             .clone();
         {
@@ -222,15 +280,16 @@ impl LiveUploads {
             }
             if let LiveState::Parts(ref mut map) = *state {
                 for (id, offset, length) in parts {
+                    let progress = entry.parts_progress.entry(id.clone()).or_default().clone();
                     let part = map.entry(*offset).or_insert_with(|| LivePart {
                         id: id.clone(),
                         offset: *offset,
                         length: *length,
-                        written: 0,
-                        ready: false,
+                        progress: Arc::clone(&progress),
                     });
                     if part.id == *id {
                         part.length = part.length.max(*length);
+                        part.progress = progress;
                     }
                 }
             }
@@ -266,25 +325,16 @@ impl LiveUploads {
     }
 
     /// Adds written bytes for a target or part, saturating at the expected
-    /// length.
+    /// length when a snapshot is built.
     pub fn add_written(&self, id: &str, bytes: u64) {
         if bytes == 0 {
             return;
         }
         if let Some(target) = self.parts.get(id).map(|v| v.value().clone()) {
-            if let Some(entry) = self.uploads.get(&target) {
-                let upload = entry.value();
-                let mut state = upload
-                    .state
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                if let LiveState::Parts(ref mut map) = *state {
-                    for part in map.values_mut() {
-                        if part.id == id {
-                            part.written = part.written.saturating_add(bytes).min(part.length);
-                            break;
-                        }
-                    }
+            if let Some(upload) = self.uploads.get(&target) {
+                let upload = upload.value();
+                if let Some(progress) = upload.parts_progress.get(id) {
+                    progress.add(bytes);
                 }
                 upload.notify();
             }
@@ -292,36 +342,17 @@ impl LiveUploads {
         }
         if let Some(entry) = self.uploads.get(id) {
             let upload = entry.value();
-            let mut state = upload
-                .state
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if let LiveState::Single { written, .. } = &mut *state {
-                *written = written.saturating_add(bytes);
-                if upload.total_size > 0 {
-                    *written = (*written).min(upload.total_size);
-                }
-            }
+            upload.single.add(bytes);
             upload.notify();
         }
     }
 
     pub fn mark_ready(&self, id: &str) {
         if let Some(target) = self.parts.get(id).map(|v| v.value().clone()) {
-            if let Some(entry) = self.uploads.get(&target) {
-                let upload = entry.value();
-                let mut state = upload
-                    .state
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                if let LiveState::Parts(ref mut map) = *state {
-                    for part in map.values_mut() {
-                        if part.id == id {
-                            part.ready = true;
-                            part.written = part.length;
-                            break;
-                        }
-                    }
+            if let Some(upload) = self.uploads.get(&target) {
+                let upload = upload.value();
+                if let Some(progress) = upload.parts_progress.get(id) {
+                    progress.ready.store(true, Ordering::Relaxed);
                 }
                 upload.notify();
             }
@@ -329,14 +360,7 @@ impl LiveUploads {
         }
         if let Some(entry) = self.uploads.get(id) {
             let upload = entry.value();
-            let mut state = upload
-                .state
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if let LiveState::Single { written, ready } = &mut *state {
-                *ready = true;
-                *written = upload.total_size.max(*written);
-            }
+            upload.single.ready.store(true, Ordering::Relaxed);
             upload.notify();
         }
     }
@@ -354,29 +378,23 @@ impl LiveUploads {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let (uploaded, available, complete) = match &*state {
-            LiveState::Single { written, ready } => {
-                let uploaded = if *ready {
-                    upload.total_size.max(*written)
-                } else {
-                    *written
-                };
-                (uploaded, uploaded, *ready)
+            LiveState::Single => {
+                let (uploaded, ready) = upload.single_progress();
+                (uploaded, uploaded, ready)
             }
             LiveState::Parts(map) => {
                 let uploaded = map
                     .values()
-                    .map(|p| p.written.min(p.length))
+                    .map(LivePart::written)
                     .sum::<u64>()
                     .min(upload.total_size);
                 let mut cursor = 0u64;
                 for part in map.values() {
-                    if part.offset > cursor || part.written == 0 {
+                    let written = part.written();
+                    if part.offset > cursor || written == 0 {
                         break;
                     }
-                    let end = part
-                        .offset
-                        .saturating_add(part.written)
-                        .min(upload.total_size);
+                    let end = part.offset.saturating_add(written).min(upload.total_size);
                     if end > cursor {
                         cursor = end;
                     }
@@ -385,7 +403,7 @@ impl LiveUploads {
                     }
                 }
                 let complete = !map.is_empty()
-                    && map.values().all(|p| p.ready)
+                    && map.values().all(LivePart::ready)
                     && map.values().map(|p| p.length).sum::<u64>() >= upload.total_size;
                 (uploaded, cursor, complete)
             }
@@ -430,15 +448,15 @@ impl LiveUploads {
         };
         let part = map.values().find(|part| part.id == id)?;
         let complete = !map.is_empty()
-            && map.values().all(|part| part.ready)
+            && map.values().all(LivePart::ready)
             && map.values().map(|part| part.length).sum::<u64>() >= upload.total_size;
         Some(LivePartSnapshot {
             target_id: upload.target_id.clone(),
             part_id: part.id.clone(),
             offset: part.offset,
             length: part.length,
-            written: part.written.min(part.length),
-            ready: part.ready,
+            written: part.written(),
+            ready: part.ready(),
             total_size: upload.total_size,
             complete,
         })
@@ -452,28 +470,24 @@ impl LiveUploads {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         match &*state {
-            LiveState::Single { written, ready } => {
-                let end = if *ready {
-                    upload.total_size.max(*written)
-                } else {
-                    *written
-                };
+            LiveState::Single => {
+                let (end, ready) = upload.single_progress();
                 (offset < end).then(|| LiveSource {
                     upload_id: upload.target_id.clone(),
                     base_offset: 0,
                     end,
-                    ready: *ready,
+                    ready,
                 })
             }
             LiveState::Parts(map) => {
                 for part in map.values() {
-                    let end = part.offset.saturating_add(part.written);
+                    let end = part.offset.saturating_add(part.written());
                     if offset >= part.offset && offset < end {
                         return Some(LiveSource {
                             upload_id: part.id.clone(),
                             base_offset: part.offset,
                             end: end.min(part.offset.saturating_add(part.length)),
-                            ready: part.ready,
+                            ready: part.ready(),
                         });
                     }
                 }

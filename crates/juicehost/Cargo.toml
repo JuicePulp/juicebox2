@@ -13,6 +13,7 @@ mimalloc = ["dep:mimalloc"]
 quic = ["juiceutils/quic"]
 
 [dependencies]
+async-compression.workspace = true
 async-trait.workspace = true
 axum.workspace = true
 bytes.workspace = true
@@ -38,6 +39,7 @@ sha2.workspace = true
 thiserror.workspace = true
 # Full runtime: HTTP/QUIC servers, blocking disk I/O bridge, timers.
 tokio = { workspace = true, features = ["full"] }
+tokio-util.workspace = true
 toml.workspace = true
 tower = { workspace = true, features = ["limit", "util"] }
 tower-http.workspace = true

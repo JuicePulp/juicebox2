@@ -204,6 +204,7 @@ fn main() {
                         }
                     });
                     print_startup_banner(&config);
+                    let app = juicehost::server::with_alt_svc(app, config.quic_port);
                     start_server(app, addr, config.tcp_max_concurrent_requests).await;
                 } => {}
                 _ = tokio::signal::ctrl_c() => {

@@ -313,8 +313,12 @@ impl Default for ThreadFile {
         }
     }
 }
-const fn default_worker_threads() -> usize {
-    3
+/// Follows the machine's available parallelism, clamped so tiny machines stay
+/// usable and huge ones do not oversubscribe memory.
+fn default_worker_threads() -> usize {
+    std::thread::available_parallelism()
+        .map_or(4, std::num::NonZeroUsize::get)
+        .clamp(2, 32)
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -509,8 +513,10 @@ const fn default_max_range_response_mb() -> u64 {
     16
 }
 
+/// A parallel TUS upload can hold one permit per part (64) and concat takes
+/// one more; keep headroom above that so a full parallel upload is not queued.
 const fn default_max_concurrent_uploads() -> usize {
-    16
+    96
 }
 
 const fn default_max_concurrent_downloads() -> usize {
@@ -527,8 +533,11 @@ const fn default_tcp_body_inactivity() -> u64 {
     60
 }
 
+/// Body reads are bounded by the 60 s inactivity deadline; the flat total must
+/// not preempt a slow-but-alive multi-hour upload (a 96 MiB part at 0.1 Mbps
+/// needs ~2 h). `deadline_body` still clamps size-derived totals to 24 h.
 const fn default_tcp_request_total() -> u64 {
-    600
+    24 * 60 * 60
 }
 
 const fn default_tcp_max_concurrent() -> usize {
@@ -712,6 +721,25 @@ mod tests {
             example.features.file_cache_max_age_secs, defaults.features.file_cache_max_age_secs,
             "file_cache_max_age_secs in juicehost.toml.example must match the code default"
         );
+    }
+
+    #[test]
+    fn tcp_deadlines_allow_slow_but_alive_uploads() {
+        // A 96 MiB part on a 0.1 Mbps link needs ~2 h; the inactivity window is
+        // what aborts a dead client, not the flat total.
+        assert!(default_tcp_request_total() >= 2 * 60 * 60);
+        assert_eq!(default_tcp_body_inactivity(), 60);
+    }
+
+    #[test]
+    fn limits_default_leaves_room_for_parallel_uploads() {
+        // juiceback allows 64 parallel TUS parts and concat takes one more.
+        assert!(default_max_concurrent_uploads() >= 64 + 1);
+    }
+
+    #[test]
+    fn worker_threads_default_is_clamped() {
+        assert!((2..=32).contains(&default_worker_threads()));
     }
 
     fn clear_juicehost_env() {

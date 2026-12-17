@@ -1,5 +1,5 @@
 import { JuiceboxUploadConfig } from "./upload-config.js"
-const { UPLOAD_URL, PARALLEL_STREAMS, TUNER_INTERVAL_MS, INITIAL_WORKERS, MAX_PART_RUNS, LAST_SPEED_KEY, TUS_MAX_PARTS, tusPartCount, tusPartMaxChunk, tusChunkForRate, initialTusChunk, tusPipelineWindow, gzipEligible, isKnownCompressed, DIRECT_COMPLETE_TIMEOUT_MS, streamsForRate, detectNetTier, TIER_DEFAULT_BPS } = JuiceboxUploadConfig;
+const { UPLOAD_URL, PARALLEL_STREAMS, TUNER_INTERVAL_MS, INITIAL_WORKERS, MAX_PART_RUNS, lastUploadBps, reportLearnedSpeed, TUS_MAX_PARTS, tusPartCount, tusPartMaxChunk, tusChunkForRate, initialTusChunk, tusPipelineWindow, gzipEligible, isKnownCompressed, DIRECT_COMPLETE_TIMEOUT_MS, streamsForRate, detectNetTier, TIER_DEFAULT_BPS } = JuiceboxUploadConfig;
 import { JuiceboxUploadTweaks } from "./upload-tweaks.js"
 const { tweakEngineEnabled } = JuiceboxUploadTweaks;
 import { JuiceboxStreamLimiter } from "./stream-limiter.js"
@@ -13,18 +13,109 @@ const { E } = JuiceboxUploadErrors;
 import { JuiceboxCommon } from "./common.js"
 const { generateId, gzipBlob, uploadFailure, LiveProgress } = JuiceboxCommon;
 import { JuiceboxHttp } from "./http.js"
-const { ensureUploadSession, fetchWithTimeout, fetchWithRetry, reserveQuickLink, waitForReservedFile, createTusSession, tusHealth, healthOffset, healthStorageReady, SAFE_HEALTH_MS } = JuiceboxHttp;
+const { ensureUploadSession, fetchWithTimeout, fetchWithRetry, reserveQuickLink, waitForReservedFile, createTusSession } = JuiceboxHttp;
 
-async function uploadTusPart(item, file, sessionId, partIndex, totalParts, signal, hooks, reserveReady, getReserveId, getReserveToken, clearReserve, controls, netTier, probeShared, safe, hintBps) {
+// Whole-file SHA-256 for server-side dedup registration was removed from the
+// upload path: the pure-JS hashing runs on the same thread as the upload loop
+// and measurably cut throughput on fast links (WiFi-near 8 MiB: 76% -> 89% of
+// link when disabled). Single-part TUS pushes are hashed server-side, and the
+// engine registers parallel uploads through the post-completion fallback.
+
+/**
+ * One POST creates every part session (batch_lengths carries the per-part
+ * sizes). Returns null on anything unexpected so the caller falls back to the
+ * per-part create path.
+ */
+async function createBatchPartSessions(item, file, sessionId, totalParts, signal) {
+  // `responded201` also reports that the app answered: that response carries
+  // the anonymous session cookie, so the caller can skip the bootstrap HEAD.
+  const fail = (responded201 = false) => ({ parts: null, responded201 });
+  if (!(totalParts > 1) || !(file.size > 0))
+    return fail();
+  const partSize = Math.ceil(file.size / totalParts);
+  const lengths = [];
+  for (let i = 0;i < totalParts; i++) {
+    const start = i * partSize;
+    const len = Math.max(0, Math.min(partSize, file.size - start));
+    if (len <= 0)
+      return fail();
+    lengths.push(len);
+  }
+  const meta = {
+    filename: item.filename,
+    mimetype: item.mimeType || "application/octet-stream",
+    ttl: String(item.ttlHours),
+    session_id: sessionId,
+    total_parts: String(totalParts),
+    batch_lengths: lengths.join(",")
+  };
+  if (item.customHost)
+    meta.host = item.customHost;
+  if (item.uploadMode)
+    meta.upload_mode = item.uploadMode;
+  let res;
+  try {
+    res = await fetchWithTimeout(`${UPLOAD_URL}/api/tus`, {
+      method: "POST",
+      headers: {
+        "Upload-Metadata": encodeTusMeta(meta),
+        "Tus-Resumable": "1.0.0"
+      },
+      signal
+    });
+  } catch {
+    return fail();
+  }
+  if (!res || res.status !== 201)
+    return fail();
+  let data;
+  try {
+    data = await res.json();
+  } catch {
+    return fail(true);
+  }
+  if (!data || !Array.isArray(data.parts) || data.parts.length !== totalParts)
+    return fail(true);
+  const sessions = new Map;
+  for (const part of data.parts) {
+    const index = Number(part?.part_index);
+    const id = typeof part?.id === "string" ? part.id : "";
+    const location = typeof part?.location === "string" ? part.location : "";
+    if (!Number.isInteger(index) || index < 0 || index >= totalParts || !id || !location || sessions.has(index))
+      return fail(true);
+    sessions.set(index, { id, location, length: Number(part.length) || 0 });
+  }
+  if (sessions.size !== totalParts)
+    return fail(true);
+  return { parts: sessions, responded201: true };
+}
+
+/**
+ * The batch POST also bootstraps the anonymous session (its response sets the
+ * cookie), so it runs under the same lock ensureUploadSession uses to keep
+ * tabs from racing onto different identities.
+ */
+function createBatchPartSessionsLocked(item, file, sessionId, totalParts, signal) {
+  const send = () => createBatchPartSessions(item, file, sessionId, totalParts, signal);
+  const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
+  return locks?.request ? locks.request("juicebox-upload-session", send) : send();
+}
+
+async function uploadTusPart(item, file, sessionId, partIndex, totalParts, signal, hooks, reserveReady, getReserveId, getReserveToken, clearReserve, controls, netTier, probeShared, hintBps, preCreated) {
   const partSize = Math.ceil(file.size / totalParts);
   const start = partIndex * partSize;
   const end = Math.min(start + partSize, file.size);
   const partFile = file.slice(start, end);
+  // Started eagerly so hashing overlaps the upload; protected uploads skip it.
   const knownText = gzipEligible(item.filename, item.mimeType);
   const knownCompressed = !knownText && isKnownCompressed(item.filename, item.mimeType);
   // Gzip is decided once: text-like names start compressed, others follow the first chunk.
   let probeDone = knownText || knownCompressed || probeShared.done;
   let useGzip = knownText || probeShared.done && probeShared.use;
+  // Survives session retries so a retry does not restart from the seed chunk.
+  let persistedChunk = 0;
+  // A batch-created part session is consumed here; a retry creates a fresh one.
+  let preSession = preCreated?.get?.(partIndex) || null;
   const runSession = async () => {
     const partCtrl = new AbortController;
     const partSignal = partCtrl.signal;
@@ -32,7 +123,6 @@ async function uploadTusPart(item, file, sessionId, partIndex, totalParts, signa
     signal.addEventListener("abort", relayCancel);
     let inflight = new Map;
     let partTusId = "";
-    let healthTimer = null;
     let stallTimer = null;
     let healthLost = false;
     let lastPartActivity = performance.now();
@@ -41,130 +131,128 @@ async function uploadTusPart(item, file, sessionId, partIndex, totalParts, signa
     };
     try {
       await reserveReady;
-      const liveReserveId = getReserveId();
-      const liveReserveToken = getReserveToken();
-      const meta = {
-        filename: item.filename,
-        mimetype: item.mimeType || "application/octet-stream",
-        ttl: String(item.ttlHours),
-        file_size: String(file.size),
-        session_id: sessionId,
-        part_index: String(partIndex),
-        total_parts: String(totalParts)
-      };
-      if (item.customHost)
-        meta.host = item.customHost;
-      if (liveReserveId) {
-        meta.reserve_id = liveReserveId;
-        if (liveReserveToken)
-          meta.delete_token = liveReserveToken;
-      }
-      meta.upload_mode = item.uploadMode;
-      const metadata = encodeTusMeta(meta);
-      const created = await createTusSession(`${UPLOAD_URL}/api/tus`, {
-        method: "POST",
-        headers: {
-          "Upload-Length": String(partFile.size),
-          "Upload-Metadata": metadata,
-          "Tus-Resumable": "1.0.0"
-        },
-        signal
-      });
-      if (created.res && created.res.status === 400 && liveReserveId) {
-        await clearReserve?.();
-        throw new Error("Upload reservation expired");
-      }
-      if (created.res && created.res.status === 413) {
-        let body = "";
-        try { body = await created.res.text(); } catch {}
-        const err = new Error("File exceeds the maximum allowed size");
-        err.status = 413;
-        err.body = body;
-        err.nonRetryable = true;
-        throw err;
-      }
-      if (created.completing) {
-        hooks.onPartState?.({ offset: partFile.size, length: partFile.size, done: true });
-        return { status: 202 };
-      }
-      if (created.alreadyExists)
-        throw new Error("TUS part already exists without a resume location");
       let uploadUrl;
       let resumeOffset = 0;
-      if (created.existing) {
-        uploadUrl = `${UPLOAD_URL}${created.existing.location}`;
-        resumeOffset = Math.min(partFile.size, created.existing.offset);
-        const tusIdMatch = created.existing.location.match(/\/api\/tus\/(.+)$/);
-        if (tusIdMatch) {
-          partTusId = tusIdMatch[1];
-          controls.onTusCreate(partTusId, { kind: "part", partIndex });
-        }
+      if (preSession) {
+        // The batch request already created this part; consume its session.
+        uploadUrl = `${UPLOAD_URL}${preSession.location}`;
+        partTusId = preSession.id;
+        controls.onTusCreate(partTusId, { kind: "part", partIndex });
       } else {
-        if (!created.res.ok)
-          throw new Error(`TUS create failed: ${created.res.status}`);
-        const location = created.res.headers.get("Location");
-        if (!location)
-          throw new Error("No TUS location");
-        uploadUrl = `${UPLOAD_URL}${location}`;
-        const tusIdMatch = location.match(/\/api\/tus\/(.+)$/);
-        if (tusIdMatch) {
-          partTusId = tusIdMatch[1];
-          controls.onTusCreate(partTusId, { kind: "part", partIndex });
+        const liveReserveId = getReserveId();
+        const liveReserveToken = getReserveToken();
+        const meta = {
+          filename: item.filename,
+          mimetype: item.mimeType || "application/octet-stream",
+          ttl: String(item.ttlHours),
+          file_size: String(file.size),
+          session_id: sessionId,
+          part_index: String(partIndex),
+          total_parts: String(totalParts)
+        };
+        if (item.customHost)
+          meta.host = item.customHost;
+        if (liveReserveId) {
+          meta.reserve_id = liveReserveId;
+          if (liveReserveToken)
+            meta.delete_token = liveReserveToken;
+        }
+        meta.upload_mode = item.uploadMode;
+        const metadata = encodeTusMeta(meta);
+        const created = await createTusSession(`${UPLOAD_URL}/api/tus`, {
+          method: "POST",
+          headers: {
+            "Upload-Length": String(partFile.size),
+            "Upload-Metadata": metadata,
+            "Tus-Resumable": "1.0.0"
+          },
+          signal
+        });
+        if (created.res && created.res.status === 400 && liveReserveId) {
+          await clearReserve?.();
+          throw new Error("Upload reservation expired");
+        }
+        if (created.res && created.res.status === 413) {
+          let body = "";
+          try { body = await created.res.text(); } catch {}
+          const err = new Error("File exceeds the maximum allowed size");
+          err.status = 413;
+          err.body = body;
+          err.nonRetryable = true;
+          throw err;
+        }
+        if (created.completing) {
+          hooks.onPartState?.({ offset: partFile.size, length: partFile.size, done: true });
+          return { status: 202 };
+        }
+        if (created.alreadyExists)
+          throw new Error("TUS part already exists without a resume location");
+        if (created.existing) {
+          uploadUrl = `${UPLOAD_URL}${created.existing.location}`;
+          resumeOffset = Math.min(partFile.size, created.existing.offset);
+          const tusIdMatch = created.existing.location.match(/\/api\/tus\/(.+)$/);
+          if (tusIdMatch) {
+            partTusId = tusIdMatch[1];
+            controls.onTusCreate(partTusId, { kind: "part", partIndex });
+          }
+        } else {
+          if (!created.res.ok)
+            throw new Error(`TUS create failed: ${created.res.status}`);
+          const location = created.res.headers.get("Location");
+          if (!location)
+            throw new Error("No TUS location");
+          uploadUrl = `${UPLOAD_URL}${location}`;
+          const tusIdMatch = location.match(/\/api\/tus\/(.+)$/);
+          if (tusIdMatch) {
+            partTusId = tusIdMatch[1];
+            controls.onTusCreate(partTusId, { kind: "part", partIndex });
+          }
         }
       }
       if (resumeOffset > 0) {
         hooks.onWire?.(resumeOffset);
         hooks.onAcked?.(resumeOffset);
       }
-      if (safe && partTusId) {
-        hooks.onPartState?.({
-          id: partTusId,
-          offset: resumeOffset,
-          length: partFile.size,
-          done: false
-        });
-        healthTimer = setInterval(async () => {
-          const health = await tusHealth(partTusId, partSignal);
-          if (!health)
-            return;
-          if (health.lost) {
-            healthLost = true;
-            clearInterval(healthTimer);
-            // A lost session cannot make progress. Abort the current XHR so a
-            // pending chunk does not sit forever while the health timer fires.
-            try {
-              partCtrl.abort();
-            } catch {}
-            return;
-          }
-          if (healthStorageReady(health) && Number(health.length) >= partFile.size) {
-            hooks.onPartState?.({
-              id: partTusId,
-              offset: partFile.size,
-              length: partFile.size,
-              done: false
-            });
-          }
-        }, SAFE_HEALTH_MS);
-      }
-      const patchChunk = (body, chunkOffset, rawSize) => new Promise((resolve, reject) => {
+      const patchChunk = (body, chunkOffset, rawSize, holder) => new Promise((resolve, reject) => {
+        let dropped = false;
         let last = 0;
         let idleTimer = null;
         let idleFired = false;
+        // The idle watchdog outlives a single attempt, so it must read a
+        // patchChunk-scoped XHR instead of a per-attempt `const`.
+        let activeXhr = null;
         const finalizingChunk = chunkOffset + rawSize >= partFile.size;
         const idleMs = finalizingChunk ? DIRECT_COMPLETE_TIMEOUT_MS : 30000;
         const armIdle = () => {
           clearTimeout(idleTimer);
+          const xhr = activeXhr;
           idleTimer = setTimeout(() => {
+            // A stale timer from an older attempt must never abort a newer one.
+            if (xhr !== activeXhr)
+              return;
             idleFired = true;
             try {
-              x.abort();
+              xhr.abort();
             } catch {}
           }, idleMs);
         };
         const attempt = (tries) => {
           markPartActivity();
+          if (dropped || holder?.dropped || partSignal.aborted) {
+            reject(new Error("chunk dropped"));
+            return;
+          }
+          idleFired = false;
           const x = new XMLHttpRequest;
+          activeXhr = x;
+          if (holder)
+            holder.abort = () => {
+              dropped = true;
+              holder.dropped = true;
+              try {
+                x.abort();
+              } catch {}
+            };
           x.open("PATCH", uploadUrl, true);
           x.setRequestHeader("Content-Type", "application/offset+octet-stream");
           x.setRequestHeader("Upload-Offset", String(chunkOffset));
@@ -178,14 +266,6 @@ async function uploadTusPart(item, file, sessionId, partIndex, totalParts, signa
             partSignal.removeEventListener("abort", onAbort);
           };
           const discoverOffset = async () => {
-            if (safe && partTusId) {
-              const health = await tusHealth(partTusId, partSignal);
-              if (health?.lost)
-                return null;
-              const fromHealth = healthOffset(health);
-              if (fromHealth !== null)
-                return fromHealth;
-            }
             try {
               const res = await fetchWithTimeout(uploadUrl, {
                 method: "GET",
@@ -266,7 +346,7 @@ async function uploadTusPart(item, file, sessionId, partIndex, totalParts, signa
                   return;
                 }
                 if (serverOff !== null && serverOff > chunkOffset) {
-                  resolve({ status: 204, newOffset: serverOff, text: "" });
+                  resolve({ status: 204, newOffset: serverOff, resync: true, text: "" });
                 } else if (tries < 3) {
                   setTimeout(() => attempt(tries + 1), (serverOff === null ? 500 : 150) * 2 ** tries + Math.random() * 150);
                 } else {
@@ -303,7 +383,9 @@ async function uploadTusPart(item, file, sessionId, partIndex, totalParts, signa
         attempt(0);
       });
       const partMaxChunk = tusPartMaxChunk(netTier, partFile.size);
-      let chunkSize = initialTusChunk(netTier, hintBps, partMaxChunk);
+      // A retried session keeps the chunk size the last run adapted to: the
+      // oversized seed is what caused the failure in the first place.
+      let chunkSize = persistedChunk > 0 ? Math.min(persistedChunk, partMaxChunk) : initialTusChunk(netTier, hintBps, partMaxChunk);
       hooks.onChunk?.(chunkSize);
       let adaptBytes = 0;
       let adaptSince = performance.now();
@@ -318,15 +400,19 @@ async function uploadTusPart(item, file, sessionId, partIndex, totalParts, signa
         if (dt >= 1 && adaptBytes > 0) {
           const rate = adaptBytes / dt;
           chunkSize = tusChunkForRate(rate, partMaxChunk);
+          persistedChunk = chunkSize;
           hooks.onChunk?.(chunkSize);
           adaptBytes = 0;
           adaptSince = performance.now();
         }
       };
       let offset = resumeOffset;
+      // Shared across pipelined slots: any slot that learns the server is ahead
+      // raises this, and the main loop reconciles once from the max target.
+      let resyncTarget = 0;
       // A part that stops reporting progress must never leave the UI at 99.4%.
       // Final ack/finalize waits keep their own, longer idle timeout.
-      const stallLimitMs = safe ? 60000 : 90000;
+      const stallLimitMs = 90000;
       stallTimer = setInterval(() => {
         if (signal.aborted || healthLost || offset >= partFile.size)
           return;
@@ -342,10 +428,44 @@ async function uploadTusPart(item, file, sessionId, partIndex, totalParts, signa
           throw new Error("Upload cancelled");
         if (healthLost)
           throw new Error("TUS part session lost");
+        if (resyncTarget > 0) {
+          // A non-head slot found the server ahead of us. Abort what is still
+          // in flight, credit only bytes the server actually holds, and resume
+          // dispatch from the discovered offset.
+          const target = Math.min(resyncTarget, partFile.size);
+          const pending = [...inflight.entries()];
+          inflight.clear();
+          for (const [, s] of pending)
+            s.abort?.();
+          for (const [at, s] of pending) {
+            // ackedOffset keeps already-credited ranges from counting twice.
+            const lo = Math.max(at, ackedOffset);
+            const hi = Math.min(at + s.rawSize, target);
+            if (hi > lo)
+              noteAcked(hi - lo);
+          }
+          offset = target;
+          await Promise.allSettled(pending.map(([, s]) => s.p));
+          resyncTarget = 0;
+          const failed = pending.find(([, s]) => s.error);
+          // A failure at or past the resync point was not acknowledged: let the
+          // part-level retry start over instead of looping on the same chunk.
+          if (failed && failed[0] + failed[1].rawSize > target)
+            throw failed[1].error;
+          continue;
+        }
         // Safe mode trades pipelining for determinism: out-of-order chunks are
         // legal for TUS but a 409/discovery detour is exactly where a stalled
         // part can strand an otherwise complete upload.
-        const windowSize = safe ? 1 : tusPipelineWindow(probeDone);
+        let windowSize = tusPipelineWindow(probeDone);
+        if (windowSize > 1) {
+          // On a slow link one pipelined chunk that would spend a minute in
+          // flight only doubles the idle/stall exposure; serialize instead.
+          const measured = Math.max(0, Number(hooks.rateHint?.()) || 0);
+          const estRate = measured > 0 ? measured : hintBps;
+          if (estRate > 0 && chunkSize / estRate > 60)
+            windowSize = 1;
+        }
         while (inflight.size < windowSize && offset < partFile.size) {
           await hooks.beforeChunk?.();
           const at = offset;
@@ -358,11 +478,27 @@ async function uploadTusPart(item, file, sessionId, partIndex, totalParts, signa
           let wireSize = chunk.size;
           hooks.onDispatch?.(chunk.size);
           const bodyP = useGzip || !probeDone ? gzipBlob(chunk) : Promise.resolve(chunk);
+          const slot = { p: null, rawSize: chunk.size, wireSize, at, dropped: false, error: null, abort: () => { slot.dropped = true; } };
           const p = bodyP.then((b) => {
             wireSize = b.size;
-            return patchChunk(b, at, chunk.size);
+            return patchChunk(b, at, chunk.size, slot);
           });
-          inflight.set(at, { p, rawSize: chunk.size, wireSize });
+          slot.p = p;
+          // Only the head is awaited, so every slot gets a handler here: a
+          // non-head rejection must not be unhandled, and a non-head 409
+          // resync must still reach the shared loop state.
+          p.then((r) => {
+            if (r && r.resync) {
+              const target = Math.min(Number(r.newOffset) || 0, partFile.size);
+              if (target > resyncTarget)
+                resyncTarget = target;
+            }
+          }, (err) => {
+            slot.error = err;
+            if (at > resyncTarget)
+              resyncTarget = at;
+          });
+          inflight.set(at, slot);
           offset = chunkEnd;
         }
         const head = inflight.entries().next();
@@ -376,14 +512,34 @@ async function uploadTusPart(item, file, sessionId, partIndex, totalParts, signa
           inflight.delete(headOffset);
         }
         if (r.status === 204) {
-          if (!probeDone) {
-            probeDone = true;
-            useGzip = slot.wireSize <= slot.rawSize * 0.9;
-            probeShared.done = true;
-            probeShared.use = useGzip;
-            hooks.onGzip?.(useGzip);
+          // Server offsets are in raw (decompressed) bytes, same as chunkOffset.
+          const serverOff = Number(r.newOffset) || 0;
+          // Only a 409 discovery means the server offset genuinely moved under
+          // us; a 204 is a full ack, and its header can legitimately disagree
+          // (e.g. a hop counting wire bytes for gzip chunks), so never resync on it.
+          if (r.resync && serverOff > headOffset) {
+            // Credit only what the server actually holds, then resync: chunks
+            // pipelined past the server offset were not acknowledged and are
+            // re-sent from it instead of looping on 409s.
+            noteAcked(Math.min(serverOff - headOffset, slot.rawSize));
+            const pending = [...inflight.values()];
+            inflight.clear();
+            for (const s of pending)
+              s.abort?.();
+            offset = Math.min(serverOff, partFile.size);
+            await Promise.allSettled(pending.map((s) => s.p));
+            // This branch already reconciled the head's discovery.
+            resyncTarget = 0;
+          } else {
+            if (!probeDone) {
+              probeDone = true;
+              useGzip = slot.wireSize <= slot.rawSize * 0.9;
+              probeShared.done = true;
+              probeShared.use = useGzip;
+              hooks.onGzip?.(useGzip);
+            }
+            noteAcked(slot.rawSize);
           }
-          noteAcked(slot.rawSize);
         } else if (r.status >= 200 && r.status < 300) {
           noteAcked(slot.rawSize);
           const pending = [...inflight.values()];
@@ -429,12 +585,14 @@ async function uploadTusPart(item, file, sessionId, partIndex, totalParts, signa
         });
         return { status: 200, data };
       }
-      if (finalRes.status === 404 && safe)
+      if (finalRes.status === 404)
         throw new Error("TUS part session lost during finalize");
+      // fetchWithRetry returns the last non-ok response, so a 524/5xx would
+      // otherwise bypass the part-level retry loop that only catches throws.
+      if (finalRes.status === 0 || finalRes.status === 408 || finalRes.status >= 500)
+        throw new Error(`TUS finalize failed: ${finalRes.status}`);
       return { status: finalRes.status };
     } finally {
-      if (healthTimer)
-        clearInterval(healthTimer);
       if (stallTimer)
         clearInterval(stallTimer);
       signal.removeEventListener("abort", relayCancel);
@@ -444,7 +602,7 @@ async function uploadTusPart(item, file, sessionId, partIndex, totalParts, signa
     }
   };
   let lastError;
-  const maxSessionTries = safe ? 5 : 3;
+  const maxSessionTries = 5;
   // Each retry starts a fresh TUS session: a half-written session's offset cannot be trusted.
   for (let attemptNo = 0;attemptNo < maxSessionTries; attemptNo++) {
     try {
@@ -458,6 +616,9 @@ async function uploadTusPart(item, file, sessionId, partIndex, totalParts, signa
       lastError = err;
       console.warn(`TUS part ${partIndex} attempt ${attemptNo + 1} failed (${err?.message}); retrying with fresh session`);
       hooks.onReset();
+      // Retry through the normal per-part create path: the batch session may
+      // be the thing that failed (lost or half-written).
+      preSession = null;
       await new Promise((r) => setTimeout(r, 500 * 2 ** attemptNo + Math.random() * 250));
     }
   }
@@ -465,13 +626,13 @@ async function uploadTusPart(item, file, sessionId, partIndex, totalParts, signa
 }
 
 /**
- * A safe upload that fails before any bytes reach the storage host can be
+ * An upload that fails before any bytes reach the storage host can be
  * blocked by the edge/CORS path while the same-origin upload path still
  * works. Retry once through the resumable path instead of parking the item
  * as "interrupted"; terminal responses (size/policy/auth) are not retried.
  */
 function fallbackToTus(item, file, controls, options = {}) {
-  if (!item.safeUpload || item.password || item.tusFallbackStarted)
+  if (item.password || item.tusFallbackStarted)
     return false;
   const status = Number(options.status) || 0;
   if (options.nonRetryable || status === 401 || status === 403 || status === 413 || status === 422)
@@ -538,25 +699,21 @@ function startTusUpload(item, file, controls) {
   const controller = new AbortController;
   const signal = controller.signal;
   const run = (async () => {
-    await ensureUploadSession();
     const sessionId = item.tusSessionId || generateId();
     const probeState = { done: false, use: false };
     let curGzip = null;
     const tier = detectNetTier();
-    let hintBps = 0;
-    try {
-      const stored = Number(localStorage.getItem(LAST_SPEED_KEY));
-      if (Number.isFinite(stored) && stored > 0)
-        hintBps = stored;
-      else {
+    // lastUploadBps decays by age and is clamped by navigator.connection.
+    let hintBps = lastUploadBps();
+    if (!hintBps) {
+      try {
         const conn = navigator.connection;
         if (conn?.downlink)
           hintBps = conn.downlink * 1e6 / 8;
-      }
-    } catch {}
+      } catch {}
+    }
     const fixedDefaults = !tweakEngineEnabled();
-    const safe = !!item.safeUpload;
-    const maxPartRuns = safe ? MAX_PART_RUNS + 3 : MAX_PART_RUNS;
+    const maxPartRuns = MAX_PART_RUNS + 3;
     const partsSnapshot = item.tusParts && typeof item.tusParts === "object" ? { ...item.tusParts } : {};
     let lastPartsSave = 0;
     const savePart = (index, patch, force) => {
@@ -624,6 +781,30 @@ function startTusUpload(item, file, controls) {
         serverId: ""
       });
     };
+    // A fresh multi-part upload creates every part session in one request.
+    // Anything unexpected (non-201, bad JSON, missing/duplicate parts) leaves
+    // parts null and uploadTusPart falls back to its per-part POST.
+    const hasResumeState =
+      Number(item.tusOffset) > 0 ||
+      Number(item.progress) > 0 ||
+      !!item.tusId ||
+      !!item.tusSessionId ||
+      !!item.resumeAttempt ||
+      (Array.isArray(item.tusIds) && item.tusIds.length > 0) ||
+      (item.tusParts && Object.keys(item.tusParts).length > 0);
+    let batchParts = null;
+    // A reserve/quick link needs reserve_id/delete_token on the create; the
+    // batch metadata does not carry them, so those uploads keep the per-part path.
+    if (!hasResumeState && numParts > 1 && !reserveId && !item.quickLink && !signal.aborted) {
+      const batch = await createBatchPartSessionsLocked(item, file, sessionId, numParts, signal);
+      batchParts = batch.parts;
+      // A 201 answered from the app and set the session cookie; skip the
+      // otherwise redundant bootstrap HEAD round trip.
+      if (!batch.responded201)
+        await ensureUploadSession();
+    } else {
+      await ensureUploadSession();
+    }
     let reserveReady = Promise.resolve();
     if (item.quickLink && !reserveId) {
       reserveReady = (async () => {
@@ -663,6 +844,10 @@ function startTusUpload(item, file, controls) {
         controls.onTusCreate?.(tusId, info);
       }
     };
+    if (batchParts) {
+      for (const [index, session] of batchParts)
+        partControls.onTusCreate(session.id, { kind: "part", partIndex: index });
+    }
     const results = new Array(numParts);
     let cursor = 0;
     const runCounts = new Array(numParts).fill(0);
@@ -744,7 +929,7 @@ function startTusUpload(item, file, controls) {
                 savePart(i, { offset }, false);
               },
               rateHint: () => rateNow
-            }, reserveReady, getReserveId, getReserveToken, clearReserve, partControls, tier, probeState, safe, hintBps).catch((err) => {
+            }, reserveReady, getReserveId, getReserveToken, clearReserve, partControls, tier, probeState, hintBps, batchParts).catch((err) => {
               if (signal.aborted)
                 return { status: 0 };
               throw err;
@@ -810,9 +995,12 @@ function startTusUpload(item, file, controls) {
     const PROBE_EVERY_TICKS = 10;
     const SHRINK_TICKS = 3;
     const WARMUP_TICKS = 2;
+    const TRIAL_TICKS = 3;
     let probeTicks = 0;
     let shrinkTicks = 0;
     let preTrialRate = 0;
+    let preTrialWorkers = 0;
+    let trialTicks = 0;
     let evaluatingTrial = false;
     let rateEwma = 0;
     let baselineRate = 0;
@@ -833,6 +1021,34 @@ function startTusUpload(item, file, controls) {
         recentRates.shift();
       if (baselineRate === 0 && rateEwma > 0)
         baselineRate = rateEwma;
+      if (evaluatingTrial) {
+        // Judge a probe over a window: one 0.6/0.4 EWMA tick only shows ~40% of
+        // the gain, which drops below 5% once many workers each add ~1/N.
+        trialTicks++;
+        if (trialTicks < TRIAL_TICKS) {
+          ticksSinceAdd++;
+          lastWindowRate = rateEwma;
+          emitTuner();
+          return;
+        }
+        evaluatingTrial = false;
+        trialTicks = 0;
+        probeTicks = 0;
+        const gain = preTrialRate > 0 ? (rateEwma - preTrialRate) / preTrialRate : 0;
+        // One extra worker can only add ~1/N; scale the bar with the pool size.
+        const needGain = Math.max(0.01, 0.5 / Math.max(1, preTrialWorkers));
+        if (gain >= needGain) {
+          saturated = false;
+          baselineRate = rateEwma;
+        } else {
+          saturated = true;
+          targetWorkers = Math.max(1, preTrialWorkers - 1);
+        }
+        lastWindowRate = rateEwma;
+        ticksSinceAdd++;
+        emitTuner();
+        return;
+      }
       if (ticksSinceAdd < WARMUP_TICKS) {
         ticksSinceAdd++;
         lastWindowRate = rateEwma;
@@ -842,21 +1058,6 @@ function startTusUpload(item, file, controls) {
       const maxConc = Math.min(PARALLEL_STREAMS, numParts);
       const workLeft = cursor < numParts || retryQueue.length > 0;
       const steadyMin = recentRates.length >= 3 ? Math.min(...recentRates) : rateEwma;
-      if (evaluatingTrial) {
-        evaluatingTrial = false;
-        probeTicks = 0;
-        if (rateEwma >= preTrialRate * 1.05) {
-          saturated = false;
-          baselineRate = rateEwma;
-        } else {
-          saturated = true;
-          targetWorkers = Math.max(1, activeWorkers - 1);
-        }
-        lastWindowRate = rateEwma;
-        ticksSinceAdd++;
-        emitTuner();
-        return;
-      }
       if (workLeft && activeWorkers < maxConc && baselineRate > 0 && steadyMin >= baselineRate * 0.9) {
         shrinkTicks = 0;
         if (spawnWorker()) {
@@ -880,9 +1081,11 @@ function startTusUpload(item, file, controls) {
         if (workLeft && activeWorkers < maxConc && baselineRate > 0 && ++probeTicks >= PROBE_EVERY_TICKS) {
           probeTicks = 0;
           preTrialRate = rateEwma;
+          trialTicks = 0;
           evaluatingTrial = true;
           if (spawnWorker()) {
             targetWorkers = activeWorkers + 1;
+            preTrialWorkers = activeWorkers;
             ticksSinceAdd = 0;
           } else {
             evaluatingTrial = false;
@@ -909,11 +1112,9 @@ function startTusUpload(item, file, controls) {
       throw workerError;
     const settled = results.filter((r) => !!r);
     const elapsedSec = (performance.now() - uploadStart) / 1000;
-    if (elapsedSec > 1 && learnedAcked > 0) {
-      try {
-        localStorage.setItem(LAST_SPEED_KEY, String(learnedAcked / elapsedSec));
-      } catch {}
-    }
+    if (elapsedSec > 1 && learnedAcked > 0)
+      // Persists here in the main thread, or reports to the page from the worker.
+      reportLearnedSpeed(learnedAcked / elapsedSec);
     const findReadyPart = async (ids, timeoutMs) => {
       const list = [...new Set(ids)].filter(Boolean).slice(0, 24);
       if (!list.length)

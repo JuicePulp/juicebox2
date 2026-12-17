@@ -1,6 +1,6 @@
 import { JuiceboxEngine } from "./engine.js";
 import { JuiceboxUploadConfig } from "./upload-config.js"
-const { UPLOAD_URL, readUploadMode, uploadMethodFor, lastUploadBps } = JuiceboxUploadConfig;
+const { UPLOAD_URL, readUploadMode, uploadMethodFor, lastUploadBps, rememberUploadSpeed } = JuiceboxUploadConfig;
 import { JuiceboxTus } from "./tus.js"
 const { deleteTus, uniqueTusIds } = JuiceboxTus;
 import { JuiceboxUploadStorage } from "./upload-storage.js"
@@ -10,7 +10,7 @@ const { loadQueueItems, queueItem, queueItemNow, removeQueueItem, flushQueue } =
 import { JuiceboxUtil } from "../core/util.js"
 const { announce, isTerminal } = JuiceboxUtil;
 import { JuiceboxUploadErrors } from "./upload-errors.js"
-const { E } = JuiceboxUploadErrors;
+const { E, isResumableError } = JuiceboxUploadErrors;
 const listeners = new Set;
 let items = [];
 const persistedIds = new Set;
@@ -146,8 +146,29 @@ const PONG_TIMEOUT_MS = 6000;
 const WORKER_PROBE_TIMEOUT_MS = 4000;
 // A failed handshake disables the worker only briefly; another tab may have fixed it.
 const WORKER_RETRY_MS = 30000;
-let workerGeneration = 0;
+// Shared across tabs: a per-tab counter lets one tab retire the worker while
+// another keeps talking to the old instance (two upload universes). Tabs read
+// the same persisted value and follow each other's retirements.
+const WORKER_GEN_KEY = "juicebox_worker_generation";
+let portGeneration = 0;
+function readWorkerGeneration() {
+  try {
+    const n = Number(localStorage.getItem(WORKER_GEN_KEY));
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  } catch {
+    return 0;
+  }
+}
+function bumpWorkerGeneration() {
+  const next = readWorkerGeneration() + 1;
+  try {
+    localStorage.setItem(WORKER_GEN_KEY, String(next));
+  } catch {}
+  return next;
+}
 const workerProbes = new Map();
+// One pong can be missed under load; only two in a row prove the worker is gone.
+let pongMisses = 0;
 function workerVersion() {
   try {
     return document.getElementById("server-config")?.getAttribute("data-version") || "";
@@ -157,7 +178,8 @@ function workerVersion() {
 }
 function workerInstanceName() {
   const version = workerVersion() || "dev";
-  return "juicebox-uploads-" + version + (workerGeneration ? "-g" + workerGeneration : "");
+  const generation = readWorkerGeneration();
+  return "juicebox-uploads-" + version + (generation ? "-g" + generation : "");
 }
 let heartbeatTimer = null;
 let workerHelloTimer = null;
@@ -214,6 +236,12 @@ function startHeartbeat() {
       heartbeatTimer = null;
       return;
     }
+    // Another tab retired the worker instance: follow it rather than running a
+    // parallel upload universe against the old one.
+    if (readWorkerGeneration() > portGeneration) {
+      followSharedWorker();
+      return;
+    }
     if (typeof document !== "undefined" && document.hidden) {
       pingStartedAt = 0;
       return;
@@ -228,8 +256,12 @@ function startHeartbeat() {
       return;
     }
     if (pingStartedAt) {
-      if (Date.now() - pingStartedAt >= PONG_TIMEOUT_MS)
-        restartWithoutWorker();
+      if (Date.now() - pingStartedAt >= PONG_TIMEOUT_MS) {
+        pongMisses++;
+        pingStartedAt = 0;
+        if (pongMisses >= 2)
+          restartWithoutWorker();
+      }
       return;
     }
     pingStartedAt = Date.now();
@@ -253,7 +285,16 @@ function fallbackLocalUploads(pending, acked) {
     const item = items.find((i) => i.id === id);
     if (!item || isTerminal(item.state))
       continue;
-    startLocal({ ...item, state: "queued", progress: 0 }, input);
+    void claimLocalUpload(id).then((claimed) => {
+      if (!claimed)
+        return;
+      const fresh = items.find((i) => i.id === id);
+      if (!fresh || isTerminal(fresh.state)) {
+        releaseLocalClaim(id);
+        return;
+      }
+      startLocal({ ...fresh, state: "queued", progress: 0 }, input);
+    });
   }
   for (const id of acked) {
     const item = items.find((i) => i.id === id);
@@ -292,6 +333,7 @@ function onWorkerMessage(e) {
   workerHeard = true;
   workerValidating = false;
   pingStartedAt = 0;
+  pongMisses = 0;
   const msg = e.data || {};
   if (msg.type === "probe-ok" && msg.nonce) {
     const done = workerProbes.get(msg.nonce);
@@ -336,6 +378,9 @@ function onWorkerMessage(e) {
   } else if (msg.type === "removed" && msg.id) {
     forgetWorkerItem(msg.id);
     removeItem(msg.id);
+  } else if (msg.type === "learned-speed") {
+    // The worker has no localStorage; persist what its upload engine measured.
+    rememberUploadSpeed(msg.bps);
   }
 }
 // Cache-busts the worker module after a deploy so a stale upload engine cannot persist.
@@ -344,9 +389,26 @@ function workerScriptUrl() {
   const version = workerVersion();
   if (version)
     url.searchParams.set("v", version);
-  if (workerGeneration)
-    url.searchParams.set("g", String(workerGeneration));
+  const generation = readWorkerGeneration();
+  if (generation)
+    url.searchParams.set("g", String(generation));
   return url;
+}
+// The worker cannot read navigator.connection or localStorage, so push both
+// once the port exists. Unknown fields are ignored by older workers.
+function postNetHints(workerPort) {
+  try {
+    const conn = typeof navigator !== "undefined" ? navigator.connection : null;
+    const downlink = Number(conn?.downlink);
+    const rtt = Number(conn?.rtt);
+    workerPort.postMessage({
+      type: "net-hints",
+      downlinkBps: Number.isFinite(downlink) && downlink > 0 ? downlink * 1e6 / 8 : 0,
+      rttMs: Number.isFinite(rtt) && rtt > 0 ? rtt : 0,
+      effectiveType: typeof conn?.effectiveType === "string" ? conn.effectiveType : "",
+      lastBps: lastUploadBps()
+    });
+  } catch {}
 }
 // One SharedWorker per version; no hello within 4 s means upload locally.
 function ensurePort() {
@@ -375,6 +437,8 @@ function ensurePort() {
     sw.port.onerror = onWorkerError;
     sw.port.start();
     port = sw.port;
+    portGeneration = readWorkerGeneration();
+    postNetHints(port);
     lastItemAt = Date.now();
     startHeartbeat();
     workerValidating = true;
@@ -387,7 +451,7 @@ function ensurePort() {
         restartWithoutWorker();
       else
         workerValidating = false;
-    }, 4000);
+    }, 8000);
   } catch {
     port = null;
   }
@@ -395,6 +459,7 @@ function ensurePort() {
 }
 function retireWorker() {
   pingStartedAt = 0;
+  pongMisses = 0;
   if (workerHelloTimer) {
     clearTimeout(workerHelloTimer);
     workerHelloTimer = null;
@@ -416,7 +481,32 @@ function retireWorker() {
   port = null;
   workerDead = false;
   workerRetryAt = 0;
-  workerGeneration += 1;
+  bumpWorkerGeneration();
+}
+// Another tab retired the worker instance (the generation is shared through
+// localStorage). Rejoin the shared instance instead of running a parallel one,
+// and hand our own in-flight uploads to it so nothing is dropped.
+function followSharedWorker() {
+  const inputs = [...workerInputs.entries()];
+  try { port?.close(); } catch {}
+  port = null;
+  pingStartedAt = 0;
+  pongMisses = 0;
+  workerInputs.clear();
+  workerAcked.clear();
+  for (const id of [...workerAckTimers.keys()])
+    clearWorkerTimer(id);
+  if (!ensurePort())
+    return;
+  for (const [id, input] of inputs) {
+    // A local fallback already owns this id in this tab.
+    if (localClaims.has(id) || localHandles.has(id))
+      continue;
+    const item = items.find((i) => i.id === id);
+    if (!item || isTerminal(item.state))
+      continue;
+    void resumeUpload(id, input.file, { password: input.password || "" }, item.fingerprint || "").catch(() => {});
+  }
 }
 async function checkWorker() {
   let p = ensurePort();
@@ -460,20 +550,43 @@ function controlPort() {
 }
 const localItems = new Map;
 const localHandles = new Map;
+// One tab owns a local fallback per upload id, so two tabs that both notice a
+// dead worker cannot upload the same file twice. Web Locks are shared across
+// tabs of the same origin; without the API the claim is a no-op.
+const localClaims = new Map;
+function claimLocalUpload(id) {
+  const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
+  if (!locks?.request)
+    return Promise.resolve(true);
+  return new Promise((resolve) => {
+    locks.request(`juicebox-upload-${id}`, { ifAvailable: true }, (lock) => {
+      if (!lock) {
+        resolve(false);
+        return Promise.resolve();
+      }
+      resolve(true);
+      return new Promise((release) => localClaims.set(id, release));
+    }).catch(() => resolve(true));
+  });
+}
+function releaseLocalClaim(id) {
+  const release = localClaims.get(id);
+  if (release) {
+    localClaims.delete(id);
+    release();
+  }
+}
 function localUpsert(patch) {
-  // Safe mode keeps a failed upload resumable instead of surfacing a hard error.
-  if (patch.state === "error") {
-    const existing = localItems.get(patch.id) || items.find((entry) => entry.id === patch.id);
-    const safe = patch.safeUpload ?? existing?.safeUpload;
-    if (safe) {
-      patch = {
-        ...patch,
-        state: "paused",
-        pausedAt: Date.now(),
-        errorCode: 0,
-        errorMessage: ""
-      };
-    }
+  // Only transient failures stay resumable; general errors surface as errors.
+  if (patch.state === "error" && isResumableError(patch.errorCode)) {
+    patch = {
+      ...patch,
+      state: "paused",
+      pausedAt: Date.now(),
+      autoResume: true,
+      errorCode: 0,
+      errorMessage: ""
+    };
   }
   let it = localItems.get(patch.id);
   if (!it) {
@@ -481,6 +594,8 @@ function localUpsert(patch) {
     localItems.set(patch.id, it);
   }
   Object.assign(it, patch);
+  if (isTerminal(patch.state))
+    releaseLocalClaim(patch.id);
   upsertItem({ ...it });
 }
 function trackTusCreate(id, tusId, info) {
@@ -550,7 +665,6 @@ export async function enqueueUpload(input) {
     progress: 0,
     ttlHours: input.ttlHours,
     quickLink: input.quickLink,
-    safeUpload: !!input.safeUpload,
     customHost: input.customHost,
     uploadMode: input.uploadMode,
     password: input.password || "",
@@ -570,7 +684,6 @@ export async function enqueueUpload(input) {
         customHost: input.customHost,
         uploadMode: input.uploadMode,
         quickLink: input.quickLink,
-        safeUpload: !!input.safeUpload,
         password: input.password || ""
       };
       p.postMessage({
@@ -620,10 +733,10 @@ export async function resumeUpload(id, file, options = {}, fingerprint = "") {
     size: file.size,
     lastModified: file.lastModified,
     fingerprint: fingerprint || current.fingerprint || "",
-    safeUpload: !!current.safeUpload,
     state: "queued",
     password: options.password || "",
     resumeAttempt: true,
+    autoResume: false,
     pausedAt: 0,
     errorCode: 0,
     errorMessage: ""
@@ -636,7 +749,6 @@ export async function resumeUpload(id, file, options = {}, fingerprint = "") {
     customHost: next.customHost,
     uploadMode: next.uploadMode,
     quickLink: next.quickLink,
-    safeUpload: !!next.safeUpload,
     password: next.password || ""
   };
   const p = await ensureHealthyPort();
@@ -677,6 +789,23 @@ export async function resumeUpload(id, file, options = {}, fingerprint = "") {
 export function connectUploads() {
   void ensureHealthyPort();
 }
+// A resumable failure parks the item as paused; when the network comes back,
+// resume it automatically (its File is still in memory this session).
+function autoResumeOnReconnect() {
+  if (typeof window === "undefined")
+    return;
+  window.addEventListener("online", () => {
+    for (const item of items) {
+      if (!item || item.state !== "paused" || !item.autoResume)
+        continue;
+      const input = workerInputs.get(item.id);
+      if (!input?.file)
+        continue;
+      void resumeUpload(item.id, input.file, { password: item.password || "" }, item.fingerprint || "").catch(() => {});
+    }
+  });
+}
+autoResumeOnReconnect();
 export function cancelUpload(id) {
   const p = controlPort();
   if (p) {
@@ -687,6 +816,7 @@ export function cancelUpload(id) {
     return;
   }
   localHandles.get(id)?.abort();
+  releaseLocalClaim(id);
   forgetWorkerItem(id);
 }
 export function removeUpload(id) {

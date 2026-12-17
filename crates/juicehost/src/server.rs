@@ -355,6 +355,19 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .with_state(state)
 }
 
+/// Advertises the QUIC listener to browsers on the TCP listener: without
+/// `Alt-Svc` there is no way to discover HTTP/3. Only call this when the QUIC
+/// server is actually started.
+#[cfg(feature = "quic")]
+pub fn with_alt_svc(app: Router, quic_port: u16) -> Router {
+    let alt_svc = axum::http::HeaderValue::from_str(&format!("h3=\":{quic_port}\"; ma=86400"))
+        .expect("valid Alt-Svc header value");
+    app.layer(tower_http::set_header::SetResponseHeaderLayer::overriding(
+        axum::http::HeaderName::from_static("alt-svc"),
+        alt_svc,
+    ))
+}
+
 /// Binds `addr` and serves until shutdown; panics on bind failure, and caps
 /// in-flight requests globally.
 pub async fn start_server(app: Router, addr: SocketAddr, max_concurrent_requests: usize) {

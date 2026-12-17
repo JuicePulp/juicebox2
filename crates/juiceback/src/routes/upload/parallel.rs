@@ -70,6 +70,10 @@ pub struct DirectParallelCompleteRequest {
     pub file_id: String,
     pub ticket: String,
     pub part_ids: Vec<String>,
+
+    /// Optional whole-file SHA-256 for dedup registration.
+    #[serde(default)]
+    pub sha256: Option<String>,
 }
 
 #[utoipa::path(
@@ -260,6 +264,8 @@ pub async fn direct_parallel_complete_handler(
     headers: HeaderMap,
     Json(body): Json<DirectParallelCompleteRequest>,
 ) -> Result<Response, AppError> {
+    let content_sha256 =
+        super::ticket::requested_content_sha256(&headers, body.sha256.as_deref())?;
     let file = verify_ticket_and_ownership(
         &state,
         &body.ticket,
@@ -285,6 +291,12 @@ pub async fn direct_parallel_complete_handler(
             crate::reservation::FinishPolicy::Idempotent,
         )
         .await?;
+        if let Some(sha256) = content_sha256.as_deref() {
+            crate::db::record_owned_content_index_best_effort(
+                &state, &user_id, sha256, &completed.id,
+            )
+            .await;
+        }
         return Ok(upload_json_response(&state, &completed, true, &headers));
     }
 
@@ -365,6 +377,11 @@ pub async fn direct_parallel_complete_handler(
         crate::reservation::FinishPolicy::Idempotent,
     )
     .await?;
+
+    if let Some(sha256) = content_sha256.as_deref() {
+        crate::db::record_owned_content_index_best_effort(&state, &user_id, sha256, &completed.id)
+            .await;
+    }
 
     Ok(upload_json_response(&state, &completed, true, &headers))
 }

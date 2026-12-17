@@ -21,6 +21,9 @@ export function publicFileRenew(id) {
 
 export const apiFetch = "/api/fetch";
 
+export const apiPreflight = "/api/preflight";
+export const apiPreflightRegister = "/api/preflight/register";
+
 export function apiFetchJob(jobId) {
   return `/api/fetch/${jobId}`;
 }
@@ -48,6 +51,8 @@ export class JuiceboxApi {
   static apiHealth = apiHealth;
   static apiPresence = apiPresence;
   static apiFetch = apiFetch;
+  static apiPreflight = apiPreflight;
+  static apiPreflightRegister = apiPreflightRegister;
   static apiPairGenerate = apiPairGenerate;
   static apiPairDevices = apiPairDevices;
 }

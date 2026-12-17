@@ -152,6 +152,7 @@ pub(crate) async fn finalize_concat(
     session_id: &str,
     part_ids: &[String],
     full_size: u64,
+    content_sha256: Option<String>,
 ) -> Result<serde_json::Value, AppError> {
     if let Some(reserve_id) = meta.reserve_id.as_deref() {
         let lookup = reserve_id.to_string();
@@ -244,11 +245,25 @@ pub(crate) async fn finalize_concat(
         .part_sessions
         .get(session_id)
         .map_or_else(|| meta.user_id.clone(), |session| session.user_id.clone());
+    let owner_for_index = owner.clone();
     state
         .db_call("own_parallel_tus_file", move |db| {
             db::add_client_file(db, &owner, &owned_record)
         })
         .await?;
+
+    // Parts cannot be combined server-side, so this is the client-supplied
+    // whole-file hash (sent with each part finalize). Registration re-checks
+    // liveness and ownership.
+    if let Some(sha256) = content_sha256 {
+        db::record_owned_content_index_best_effort(
+            state,
+            &owner_for_index,
+            &sha256,
+            &record.id,
+        )
+        .await;
+    }
 
     Ok(
         serde_json::to_value(crate::routes::upload::UploadResponse::from_record(
@@ -265,6 +280,7 @@ pub(crate) async fn complete_parallel_part(
     meta: TusUploadMeta,
     session_id: &str,
     part_index: usize,
+    content_sha256: Option<String>,
 ) -> Result<serde_json::Value, AppError> {
     state.tus_senders.remove(&meta.id);
     await_storage_push(state, &meta.id).await?;
@@ -294,7 +310,7 @@ pub(crate) async fn complete_parallel_part(
 
     if total <= 1 {
         state.part_sessions.remove(session_id);
-        return finish_tus_upload(state, meta).await;
+        return finish_tus_upload(state, meta, content_sha256).await;
     }
 
     match try_collect_finalized_parts(state, session_id, part_index, total) {
@@ -302,7 +318,9 @@ pub(crate) async fn complete_parallel_part(
             // The guard releases `finalizing` if this future is dropped while
             // the concat is in flight, so a cancelled PATCH stays retryable.
             let mut guard = FinalizeGuard::new(&state.part_sessions, session_id);
-            let result = finalize_concat(state, &meta, session_id, &part_ids, full_size).await;
+            let result =
+                finalize_concat(state, &meta, session_id, &part_ids, full_size, content_sha256)
+                    .await;
             match result {
                 Ok(value) => {
                     cleanup_finalized_parts(state, session_id, &part_tus_ids);

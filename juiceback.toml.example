@@ -3,7 +3,7 @@ host = "127.0.0.1"
 port = 6401
 database_path = "./delta.db"
 rate_limit_per_minute = 10
-db_pool_size = 8
+db_pool_size = 16
 max_concurrent_uploads = 16
 log_level = "info"
 cleanup_interval_minutes = 30
@@ -47,6 +47,12 @@ origins = ["http://localhost:6400", "http://localhost:6402", "http://127.0.0.1:6
 [report]
 retention_days = 90
 feedback_retention_days = 90
+
+[geo]
+# Cached IP geolocation rows (city/country keyed by IP hash) are purged after
+# this many days. Set GEO_IP_ENDPOINT to an HTTPS geolocation API to override
+# the default (https://ipwho.is).
+retention_days = 30
 
 # Report webhook URL.
 # webhook_url = "https://example.com/hook"
