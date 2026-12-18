@@ -233,6 +233,19 @@ fn absolute_for(base: Option<&str>, path: &str) -> String {
     }
 }
 
+/// Canonical host for embed art when a page URL cannot be parsed.
+const EMBED_ART_FALLBACK_ORIGIN: &str = "https://f.juicey.dev";
+
+/// Origin-relative so custom hosts keep their own domain in the embed.
+fn embed_art_url(abs_page: &str, art: &str) -> String {
+    let origin = url::Url::parse(abs_page)
+        .ok()
+        .map(|u| u.origin().ascii_serialization())
+        .filter(|o| o != "null")
+        .unwrap_or_else(|| EMBED_ART_FALLBACK_ORIGIN.to_owned());
+    format!("{origin}/embed/{art}")
+}
+
 /// True when the request wants raw bytes rather than HTML. `sec-fetch-mode:
 /// navigate` counts as a browser; otherwise UA tokens win, then `Accept`, with
 /// a missing `Accept` falling back to the UA.
@@ -382,6 +395,18 @@ fn component_embed_payload(
             "type": 12,
             "items": [item],
         }));
+    } else if embed_gallery_supported(page.kind, &page.extension) && !media_embeddable(page) {
+        let fallback = embed_art_url(abs_page, "too-large.png");
+        if media_url_usable(&fallback) {
+            let mut item = serde_json::json!({ "media": { "url": fallback } });
+            if let Some(author) = page.author.as_deref() {
+                item["description"] = serde_json::Value::String(truncate_chars(author, 80));
+            }
+            container.push(serde_json::json!({
+                "type": 12,
+                "items": [item],
+            }));
+        }
     } else if page.kind == PreviewKind::Audio
         && let Some(url) = audio_video_url.filter(|url| media_url_usable(url))
     {
@@ -466,11 +491,14 @@ fn compact_component_embed(
         "type": 10,
         "content": format!("## [{name}]({abs_page})\n{meta}"),
     })];
-    let media_url = if embed_gallery_supported(page.kind, &page.extension) && media_embeddable(page)
-    {
-        Some(abs_raw)
+    let media_url = if embed_gallery_supported(page.kind, &page.extension) {
+        if media_embeddable(page) {
+            Some(abs_raw.to_owned())
+        } else {
+            Some(embed_art_url(abs_page, "too-large.png"))
+        }
     } else if page.kind == PreviewKind::Audio {
-        audio_video_url
+        audio_video_url.map(str::to_owned)
     } else {
         None
     };
@@ -614,10 +642,17 @@ fn og_tags(
                 url = escape_html(abs_raw),
             );
         }
+        PreviewKind::Image | PreviewKind::Video => {
+            let _ = write!(
+                tags,
+                "\n<meta property=\"og:image\" content=\"{url}\">",
+                url = escape_html(&embed_art_url(abs_page, "too-large.png")),
+            );
+        }
         _ => {}
     }
     let card = match page.kind {
-        PreviewKind::Image | PreviewKind::Video if media_embeddable(page) => "summary_large_image",
+        PreviewKind::Image | PreviewKind::Video => "summary_large_image",
         PreviewKind::Audio if audio_urls.is_some() => "player",
         _ => "summary",
     };
@@ -2195,7 +2230,7 @@ mod tests {
     }
 
     #[test]
-    fn large_media_falls_back_to_text_preview() {
+    fn large_media_shows_embed_fallback_art() {
         let image = |size: u64| PreviewPage {
             kind: PreviewKind::Image,
             title: "Photo - Juicebox²".into(),
@@ -2227,11 +2262,21 @@ mod tests {
 
         let big = image(20 * 1024 * 1024);
         let big_tags = og_tags(&big, url, url, None);
-        assert!(!big_tags.contains("og:image"), "{big_tags}");
-        assert!(!big_tags.contains("summary_large_image"));
+        assert!(big_tags.contains("og:image"), "{big_tags}");
+        assert!(
+            big_tags.contains("https://f.juicey.dev/embed/too-large.png"),
+            "{big_tags}"
+        );
+        assert!(big_tags.contains("summary_large_image"));
         assert!(big_tags.contains("og:title") && big_tags.contains("og:description"));
         let big_payload = component_embed_payload(&big, url, url, download, None);
-        assert!(!big_payload.to_string().contains("\"type\":12"));
+        let big_json = big_payload.to_string();
+        assert!(big_json.contains("\"type\":12"), "{big_json}");
+        assert!(big_json.contains("/embed/too-large.png"), "{big_json}");
+        assert!(
+            !big_json.contains(&format!("\"media\":{{\"url\":\"{url}\"")),
+            "oversized media must not be embedded directly: {big_json}"
+        );
     }
 
     #[test]

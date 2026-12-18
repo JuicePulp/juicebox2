@@ -37,11 +37,26 @@ pub async fn index_handler(State(state): State<Arc<AppState>>) -> Response {
 
 pub async fn favicon() -> Response {
     const ICON: &[u8] = include_bytes!("../templates/favicon.png");
+    png_response(ICON)
+}
+
+/// Art for link-preview fallbacks, served next to the embeds that reference it.
+pub async fn embed_expired() -> Response {
+    const ART: &[u8] = include_bytes!("../templates/embed_expired.png");
+    png_response(ART)
+}
+
+pub async fn embed_too_large() -> Response {
+    const ART: &[u8] = include_bytes!("../templates/embed_too_large.png");
+    png_response(ART)
+}
+
+fn png_response(bytes: &'static [u8]) -> Response {
     Response::builder()
-        .status(axum::http::StatusCode::OK)
-        .header(axum::http::header::CONTENT_TYPE, "image/png")
-        .header(axum::http::header::CACHE_CONTROL, "public, max-age=86400")
-        .body(Body::from(ICON))
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "image/png")
+        .header(header::CACHE_CONTROL, "public, max-age=86400")
+        .body(Body::from(bytes))
         .unwrap_or_else(|_| Response::new(Body::empty()))
 }
 

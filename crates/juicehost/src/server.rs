@@ -262,6 +262,8 @@ pub fn build_router(state: Arc<AppState>) -> Router {
 
     let public = Router::new()
         .route("/favicon.ico", get(handlers::favicon))
+        .route("/embed/expired.png", get(handlers::embed_expired))
+        .route("/embed/too-large.png", get(handlers::embed_too_large))
         .route("/api/health", get(handlers::health))
         .route("/api/ip", get(handlers::ip_handler))
         .route("/api/storage", get(handlers::storage_handler))
