@@ -199,6 +199,20 @@ async fn store_and_serve() {
 }
 
 #[tokio::test]
+async fn embed_fallback_art_is_served() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = test_state(dir.path()).await;
+    let app = build_router(state);
+
+    for uri in ["/embed/expired.png", "/embed/too-large.png"] {
+        let (status, headers, body) = get_public(&app, uri, None).await;
+        assert_eq!(status, StatusCode::OK, "{uri}");
+        assert_eq!(headers["content-type"], "image/png", "{uri}");
+        assert!(body.starts_with(b"\x89PNG\r\n\x1a\n"), "{uri} is not a PNG");
+    }
+}
+
+#[tokio::test]
 async fn serve_not_found() {
     let dir = tempfile::tempdir().unwrap();
     let state = test_state(dir.path()).await;

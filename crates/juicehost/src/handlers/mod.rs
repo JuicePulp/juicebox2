@@ -29,8 +29,8 @@ pub use delete::delete_file;
 pub use freeze::{freeze_file, unfreeze_file};
 pub(crate) use general::serve_stored_bytes_inline;
 pub use general::{
-    ciphertext_file, config_handler, favicon, health, index_handler, ip_handler, stat_file,
-    storage_handler,
+    ciphertext_file, config_handler, embed_expired, embed_too_large, favicon, health,
+    index_handler, ip_handler, stat_file, storage_handler,
 };
 pub use live::{live_part_status, register_live_upload, remove_live_upload, upload_progress};
 pub use preview::preview_file_wildcard;
