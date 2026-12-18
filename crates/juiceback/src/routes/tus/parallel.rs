@@ -251,6 +251,7 @@ pub(crate) async fn finalize_concat(
             db::add_client_file(db, &owner, &owned_record)
         })
         .await?;
+    crate::quota::notify_quota_updated(state, &meta.user_id);
 
     // Parts cannot be combined server-side, so this is the client-supplied
     // whole-file hash (sent with each part finalize). Registration re-checks

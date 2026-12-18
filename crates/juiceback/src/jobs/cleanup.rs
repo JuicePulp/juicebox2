@@ -30,7 +30,8 @@ pub async fn run_cleanup_loop(state: Arc<AppState>) {
     }
 }
 
-async fn run_cleanup_once(state: &Arc<AppState>) {
+/// Runs one cleanup sweep; exposed for tests and operational one-off runs.
+pub async fn run_cleanup_once(state: &Arc<AppState>) {
     tracing::debug!("cleanup: starting sweep");
 
     let now = Utc::now().timestamp();
@@ -117,8 +118,11 @@ async fn run_cleanup_once(state: &Arc<AppState>) {
         }
         let full_page = batch.len() >= crate::constants::CLEANUP_BATCH_SIZE;
         cursor = batch.last().map(|r| r.id.clone()).unwrap_or_default();
+        let batch_ids: Vec<String> = batch.iter().map(|r| r.id.clone()).collect();
+        let users = crate::quota::quota_users_for_file_ids(state, &batch_ids).await;
         tracing::info!("cleanup: purging batch of {} expired files", batch.len());
         crate::routes::manage::lifecycle::delete_files_everywhere(state, batch, "cleanup").await;
+        crate::quota::notify_quota_updated_users(state, &users);
         if !full_page {
             break;
         }
@@ -132,10 +136,11 @@ async fn run_cleanup_once(state: &Arc<AppState>) {
         })
         .map(|e| e.id.clone())
         .collect();
+    let mut stale_uploads: Vec<crate::tus::TusUpload> = Vec::new();
     for id in &stale_ids {
         if let Some((_, upload)) = state.tus.remove(id) {
             tracing::info!("cleanup: removing abandoned upload id={id}");
-            drop(upload);
+            stale_uploads.push(upload);
         }
         state.tus_senders.remove(id);
         state.push_handles.remove(id);
@@ -164,6 +169,41 @@ async fn run_cleanup_once(state: &Arc<AppState>) {
         .iter()
         .filter_map(|entry| entry.value().reserve_id.clone())
         .collect();
+
+    for upload in stale_uploads {
+        if let Err(error) = crate::storage_client::delete_file_on_juicehost(
+            state,
+            &upload.id,
+            upload.storage_host.as_deref(),
+            Some(upload.capability.as_str()),
+        )
+        .await
+        {
+            tracing::warn!(
+                "cleanup: failed to delete partial upload id={} from storage: {error}",
+                upload.id
+            );
+        }
+        if let Some(reserve_id) = upload.reserve_id.as_deref()
+            && !active_reserves.contains(reserve_id)
+        {
+            match crate::routes::manage::lifecycle::cancel_pending_upload(
+                state,
+                reserve_id,
+                "cleanup_stale_upload",
+            )
+            .await
+            {
+                Ok(_) => {}
+                Err(error) => {
+                    tracing::warn!(
+                        "cleanup: failed to cancel reserved upload id={reserve_id}: {error:?}"
+                    );
+                }
+            }
+        }
+        crate::quota::notify_quota_updated(state, &upload.user_id);
+    }
 
     let mut cursor = String::new();
     loop {
@@ -212,25 +252,19 @@ async fn run_cleanup_once(state: &Arc<AppState>) {
             continue;
         }
         tracing::info!(
-            "cleanup: purging batch of {} abandoned uploads (0B, never completed)",
+            "cleanup: purging batch of {} abandoned uploads (never completed)",
             abandoned.len()
         );
         let ids_to_purge: Vec<String> = abandoned.iter().map(|r| r.id.clone()).collect();
-        let state5 = Arc::clone(state);
-        let purge_result = tokio::task::spawn_blocking(move || -> Result<usize, AppError> {
-            let db = state5
-                .db
-                .get()
-                .map_err(|e| AppError::DbPoolError(e.to_string()))?;
-            db::delete_files_by_ids(&db, &ids_to_purge).map_err(AppError::DatabaseError)
-        })
+        let users = crate::quota::quota_users_for_file_ids(state, &ids_to_purge).await;
+        let count = crate::routes::manage::lifecycle::delete_files_everywhere(
+            state,
+            abandoned,
+            "cleanup_abandoned",
+        )
         .await;
-
-        match purge_result {
-            Ok(Ok(count)) => tracing::info!("cleanup: purged {count} abandoned upload records"),
-            Ok(Err(e)) => tracing::error!("cleanup: failed to purge abandoned uploads: {:?}", e),
-            Err(e) => tracing::error!("cleanup: abandoned uploads purge task panicked: {e}"),
-        }
+        tracing::info!("cleanup: purged {count} abandoned upload records");
+        crate::quota::notify_quota_updated_users(state, &users);
         if !full_page {
             break;
         }

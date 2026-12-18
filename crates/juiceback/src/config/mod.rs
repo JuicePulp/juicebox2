@@ -146,6 +146,7 @@ pub struct Config {
     pub embed_promote_max_bytes: u64,
     pub embed_promote_cooldown_secs: i64,
     pub embed_promote_min_ttl_remaining_secs: i64,
+    pub storage_quota_bytes: u64,
 }
 
 impl std::fmt::Debug for Config {
@@ -246,6 +247,7 @@ impl std::fmt::Debug for Config {
                 "embed_promote_min_ttl_remaining_secs",
                 &self.embed_promote_min_ttl_remaining_secs,
             )
+            .field("storage_quota_bytes", &self.storage_quota_bytes)
             .finish()
     }
 }
@@ -466,6 +468,10 @@ impl Config {
         let embed_promote_max_bytes = file.promo.embed_max_bytes;
         let embed_promote_cooldown_secs = file.promo.embed_cooldown_secs.max(60);
         let embed_promote_min_ttl_remaining_secs = file.promo.embed_min_ttl_remaining_secs.max(0);
+        let storage_quota_bytes = juiceutils::config::env_parsed(
+            "STORAGE_QUOTA_BYTES",
+            file.features.storage_quota_bytes,
+        )?;
 
         if cobalt_session_api_url.is_some() != cobalt_session_api_key.is_some()
             && file.cobalt.session_api_urls.is_empty()
@@ -579,6 +585,7 @@ impl Config {
             embed_promote_max_bytes,
             embed_promote_cooldown_secs,
             embed_promote_min_ttl_remaining_secs,
+            storage_quota_bytes,
         })
     }
 }

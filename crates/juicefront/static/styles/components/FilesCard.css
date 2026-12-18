@@ -14,6 +14,43 @@
   margin-top: 1.5rem;
 }
 
+.files-quota {
+  margin: 0.75rem 0 0;
+  padding: 0.65rem 0.9rem;
+  border: 1px solid var(--juice-800);
+  border-radius: 0.5rem 0.5rem 0 0;
+  background-color: var(--juice-800);
+}
+
+.files-quota + .upldfs {
+  border-top: 0;
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+
+.files-quota__label {
+  color: var(--juice-200);
+  font-family: "General", "Unifont", monospace;
+  font-size: 0.85rem;
+  text-align: center;
+}
+
+.files-quota__track {
+  margin-top: 0.5rem;
+  height: 0.5rem;
+  border-radius: 999px;
+  background-color: var(--juice-700);
+  overflow: hidden;
+}
+
+.files-quota__fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background-color: var(--orange-500);
+  transition: width 0.3s ease;
+}
+
 @media (max-width: 768px) {
   .files-page {
     padding: 0;

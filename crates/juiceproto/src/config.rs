@@ -86,6 +86,9 @@ pub struct HostConfigResponse {
     /// Whether peer-to-peer serving is enabled on this deployment.
     #[serde(default, skip_serializing_if = "is_false")]
     pub peer_enabled: bool,
+    /// Per-user storage quota in bytes (`None` or `0` disables the quota).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub storage_quota_bytes: Option<u64>,
 }
 
 /// Joins a base URL with the internal file-status path.

@@ -96,6 +96,7 @@ fn test_state() -> Arc<AppState> {
         embed_promote_max_bytes: 25 * 1024 * 1024,
         embed_promote_cooldown_secs: 21600,
         embed_promote_min_ttl_remaining_secs: 3600,
+        storage_quota_bytes: crate::constants::DEFAULT_STORAGE_QUOTA_BYTES,
     };
     let mut headers = reqwest::header::HeaderMap::new();
     headers.insert("x-juicehost-api-key", "my_api_key".parse().unwrap());

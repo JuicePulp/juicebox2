@@ -39,6 +39,27 @@ pub async fn delete_file_everywhere(
     Ok(deleted)
 }
 
+/// Cancels a reservation or pending upload that never completed. Returns
+/// `true` when an uploading row was found and deleted. Ready files are not
+/// touched.
+pub async fn cancel_pending_upload(
+    state: &Arc<AppState>,
+    id: &str,
+    reason: &str,
+) -> Result<bool, AppError> {
+    let lookup = id.to_string();
+    let Some(record) = state
+        .db_call("get_pending_cancel", move |db| db::get_file(db, &lookup))
+        .await?
+    else {
+        return Ok(false);
+    };
+    if record.status != db::FileRecord::STATUS_UPLOADING {
+        return Ok(false);
+    }
+    delete_file_everywhere(state, &record, reason).await
+}
+
 /// Bounded parallelism; host failures skip their row for later cleanup.
 pub async fn delete_files_everywhere(
     state: &Arc<AppState>,

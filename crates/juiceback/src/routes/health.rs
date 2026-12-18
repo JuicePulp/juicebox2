@@ -32,7 +32,7 @@ pub async fn health_handler() -> Json<serde_json::Value> {
     get,
     path = "/api/config",
     responses(
-        (status = 200, description = "Public server configuration", body = serde_json::Value),
+        (status = 200, description = "Public server configuration. Includes `storage_quota_bytes` when a per-user storage quota is enabled; the field is omitted when the quota is disabled.", body = serde_json::Value),
     ),
     tag = "General",
 )]
@@ -96,6 +96,8 @@ pub async fn config_handler(State(state): State<Arc<AppState>>) -> Json<HostConf
                 juicehost_url: Some(state.config.juicehost_url.clone()),
                 peer_relay_url,
                 peer_enabled,
+                storage_quota_bytes: (state.config.storage_quota_bytes > 0)
+                    .then_some(state.config.storage_quota_bytes),
                 ..Default::default()
             })
         }
@@ -104,6 +106,8 @@ pub async fn config_handler(State(state): State<Arc<AppState>>) -> Json<HostConf
             error: Some("juicehost config unavailable".to_owned()),
             peer_relay_url,
             peer_enabled,
+            storage_quota_bytes: (state.config.storage_quota_bytes > 0)
+                .then_some(state.config.storage_quota_bytes),
             ..Default::default()
         }),
     }

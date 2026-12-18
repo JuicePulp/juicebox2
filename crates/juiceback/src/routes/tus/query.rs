@@ -8,7 +8,11 @@ use axum::{
 };
 
 use super::state::release_parallel_slot;
-use crate::{error::AppError, routes::UserId, state::AppState};
+use crate::{
+    error::AppError,
+    routes::{UserId, manage::lifecycle::cancel_pending_upload},
+    state::AppState,
+};
 
 /// The read also refreshes `last_activity`.
 #[utoipa::path(
@@ -152,8 +156,42 @@ pub async fn delete_upload_handler(
     let sid = existing.session_id.clone();
     let pi = existing.part_index;
     let len = existing.total_length;
+    let uid = existing.user_id.clone();
+    let reserve_id = existing.reserve_id.clone();
+    let upload_host = existing.storage_host.clone();
+    let capability = existing.capability.clone();
     drop(existing);
     release_parallel_slot(&state, &id, sid.as_deref(), pi, len);
+
+    // Remove any partial bytes from storage; missing objects are already clean.
+    if let Err(error) = crate::storage_client::delete_file_on_juicehost(
+        &state,
+        &id,
+        upload_host.as_deref(),
+        Some(capability.as_str()),
+    )
+    .await
+    {
+        tracing::warn!("tus cancel: failed to delete partial upload id={id}: {error}");
+    }
+
+    if let Some(reserve_id) = reserve_id.as_deref() {
+        let still_active = state
+            .tus
+            .iter()
+            .any(|entry| entry.value().reserve_id.as_deref() == Some(reserve_id));
+        if !still_active {
+            match cancel_pending_upload(&state, reserve_id, "tus_cancel").await {
+                Ok(_) => {}
+                Err(error) => {
+                    tracing::warn!(
+                        "tus cancel: failed to release reserved upload id={reserve_id}: {error:?}"
+                    );
+                }
+            }
+        }
+    }
+    crate::quota::notify_quota_updated(&state, &uid);
     Response::builder()
         .status(StatusCode::NO_CONTENT)
         .header("Tus-Resumable", "1.0.0")

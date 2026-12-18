@@ -303,6 +303,7 @@
   "files.fallback_title": "Your Files",
   "files.fallback_subtitle": "Manage your uploaded files",
   "files.fallback_empty": "No uploaded files yet.",
+  "files.quota_remaining": "Quota remaining",
   "upload.remove_from_queue": "Remove from queue",
   "upload.progress_aria": "Upload progress",
   "upload.queued_aria": "Queued uploads",

@@ -83,6 +83,9 @@ export function connectPresence() {
         case "ping_response":
           window.dispatchEvent(new CustomEvent("juicebox-ping-response", { detail: { device_id: data.device_id } }));
           break;
+        case "quota_updated":
+          window.dispatchEvent(new CustomEvent("juicebox-quota", { detail: data }));
+          break;
       }
     } catch {}
   };

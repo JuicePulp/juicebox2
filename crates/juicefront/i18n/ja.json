@@ -303,6 +303,7 @@
   "files.fallback_title": "自分のファイル",
   "files.fallback_subtitle": "アップロードしたファイルを管理",
   "files.fallback_empty": "まだアップロードしたファイルはないよ。",
+  "files.quota_remaining": "残りの容量",
   "upload.remove_from_queue": "キューから外す",
   "upload.progress_aria": "アップロードの進行状況",
   "upload.queued_aria": "キューに入ってるアップロード",

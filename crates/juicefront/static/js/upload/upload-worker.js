@@ -7,6 +7,8 @@ import { JuiceboxUploadErrors } from "./upload-errors.js"
 const { E, isResumableError } = JuiceboxUploadErrors;
 import { JuiceboxUploadStore } from "./upload-store.js"
 const { queueItem, queueItemNow, removeQueueItem } = JuiceboxUploadStore;
+import { JuiceboxCommon } from "./common.js"
+const { releaseReservation } = JuiceboxCommon;
 const ctx = self;
 const WORKER_VERSION = (() => {
   try {
@@ -118,6 +120,8 @@ function handleEnqueue(msg, _port) {
         for (const tusId of uniqueTusIds(existing.item, existing.tusIds)) {
           deleteTus(UPLOAD_URL, tusId);
         }
+        if (existing.item.state !== "done")
+          releaseReservation(existing.item.reserveCleanupId, existing.item.reserveCleanupToken);
       }
       entries.delete(msg.id);
     } else {
@@ -197,6 +201,8 @@ function handleCancel(id) {
   for (const tusId of uniqueTusIds(entry.item, entry.tusIds)) {
     deleteTus(UPLOAD_URL, tusId);
   }
+  if (entry.item.state !== "done")
+    releaseReservation(entry.item.reserveCleanupId, entry.item.reserveCleanupToken);
   void removeQueueItem(id);
   if (entry.item.state === "queued" || entry.item.state === "compressing") {
     upsert({ id, state: "cancelled" });
@@ -209,6 +215,8 @@ function handleRemove(id) {
     for (const tusId of uniqueTusIds(entry.item, entry.tusIds)) {
       deleteTus(UPLOAD_URL, tusId);
     }
+    if (entry.item.state !== "done")
+      releaseReservation(entry.item.reserveCleanupId, entry.item.reserveCleanupToken);
   }
   dismissed.add(id);
   entries.delete(id);

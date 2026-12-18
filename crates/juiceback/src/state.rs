@@ -35,6 +35,11 @@ pub enum PresenceEvent {
     PingResponse {
         device_id: String,
     },
+    QuotaUpdated {
+        used_bytes: u64,
+        limit_bytes: u64,
+        remaining_bytes: u64,
+    },
 }
 
 #[derive(Clone)]

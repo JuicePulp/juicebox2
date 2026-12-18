@@ -378,8 +378,14 @@ function failItem(item, pill, fill, status, errorCode, rawMessage) {
   var code = normalizeCode(errorCode);
   var raw = typeof rawMessage === "string" ? rawMessage.trim() : "";
   if (code === E.UNKNOWN && typeof errorCode === "string" && errorCode.trim() &&
-      !raw.includes("Server code: " + errorCode.trim())) {
-    raw += (raw ? "; " : "") + "Server code: " + errorCode.trim();
+      !raw.includes(errorCode.trim()) && !raw.includes("Server code: " + errorCode.trim())) {
+    var codeDetail = "The server returned an unknown error code: " + errorCode.trim() + ".";
+    if (raw) {
+      raw = /[.!?]$/.test(raw) ? raw : raw + ".";
+      raw += " " + codeDetail;
+    } else {
+      raw = codeDetail;
+    }
   }
   var displayCode = code || E.UPLOAD_FAILED;
   var msg = vanityMsg(LOCALE, displayCode, raw);

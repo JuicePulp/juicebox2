@@ -5,7 +5,7 @@ const { encodeTusMeta } = JuiceboxTus;
 import { JuiceboxApi } from "../core/api.js"
 const { publicFileInfo } = JuiceboxApi;
 import { JuiceboxCommon } from "./common.js"
-const { LiveProgress, uploadFailure, gzipBlob } = JuiceboxCommon;
+const { LiveProgress, uploadFailure, codedError, httpFailure, gzipBlob } = JuiceboxCommon;
 import { JuiceboxHttp } from "./http.js"
 const { ensureUploadSession, fetchWithTimeout, reserveQuickLink, waitForReservedFile, createTusSession } = JuiceboxHttp;
 
@@ -68,6 +68,8 @@ function startTusStreamUpload(item, file, controls) {
               reserveRawUrl,
               reserveDownloadUrl,
               reserveDeleteToken,
+              reserveCleanupId: reserveId,
+              reserveCleanupToken: reserveDeleteToken,
               serverId: reserveId
             });
         }
@@ -125,12 +127,15 @@ function startTusStreamUpload(item, file, controls) {
         created = await createStreamSession(false);
       }
       if (created.completing || created.alreadyExists)
-        throw new Error("Upload session was rejected; please retry");
-      if (!created.res?.ok)
-        throw new Error(`TUS create failed: ${created.res?.status ?? "network"}`);
+        throw codedError("The upload session was rejected by the server. Please retry.", E.SESSION_REJECTED);
+      if (!created.res?.ok) {
+        const failedRes = created.res;
+        const failedBody = failedRes ? await failedRes.text().catch(() => "") : "";
+        throw httpFailure(failedRes?.status ?? 0, failedBody, E.TUS_CREATE_FAILED);
+      }
       const location = created.res.headers.get("Location");
       if (!location)
-        throw new Error("No TUS location");
+        throw codedError("The server did not return a resumable upload location.", E.TUS_CREATE_FAILED);
       uploadUrl = `${UPLOAD_URL}${location}`;
       const idMatch = location.match(/\/api\/tus\/(.+)$/);
       if (idMatch) {
@@ -332,7 +337,7 @@ function startTusStreamUpload(item, file, controls) {
         try {
           data = JSON.parse(r.text);
         } catch {
-          throw new Error("Upload finished but the server response was unreadable");
+          throw codedError("The upload finished but the server response was unreadable.", E.JSON_PARSE_FAILED);
         }
         complete(data);
         return;
@@ -374,16 +379,16 @@ function startTusStreamUpload(item, file, controls) {
       if (r.status === 429) {
         failures++;
         if (failures > maxStreamFailures)
-          throw new Error("Upload rate limited");
+          throw codedError("The server is rate limiting this upload. Wait a moment and try again.", E.RATE_LIMITED);
         await new Promise((res) => setTimeout(res, 2000 * failures));
         continue;
       }
       const retryable = r.status === 400 || r.status === 408 || r.status >= 500;
       if (!retryable)
-        throw new Error(`Upload rejected: ${r.status}`);
+        throw httpFailure(r.status, r.text, E.TUS_PATCH_FAILED);
       failures++;
       if (failures > maxStreamFailures)
-        throw new Error(`Upload failed: ${r.status}`);
+        throw httpFailure(r.status, r.text, E.TUS_PATCH_FAILED);
       const next = await discoverOffset();
       if (next === null) {
         serverLost = true;
@@ -401,7 +406,7 @@ function startTusStreamUpload(item, file, controls) {
       return;
     offset = (await discoverOffset()) ?? file.size;
     if (offset < file.size)
-      throw new Error("Upload incomplete");
+      throw codedError("The upload ended before all bytes were sent.", E.UPLOAD_FAILED);
     update({ id: item.id, state: "finalizing" });
     // Zero-length PATCH at the final offset asks the server to merge and complete.
     const fin = await patch(file.size, file.size, DIRECT_COMPLETE_TIMEOUT_MS);
@@ -414,15 +419,15 @@ function startTusStreamUpload(item, file, controls) {
         });
         return;
       }
-      throw new Error("Upload finished but the file could not be confirmed");
+      throw codedError("The upload finished but the server could not confirm the file.", E.TUS_COMPLETE_FAILED);
     }
     if (fin.status !== 200)
-      throw new Error(`Upload finished but finalize failed: ${fin.status}`);
+      throw httpFailure(fin.status, fin.text, E.TUS_COMPLETE_FAILED);
     let data;
     try {
       data = JSON.parse(fin.text);
     } catch {
-      throw new Error("Upload finished but the server response was unreadable");
+      throw codedError("The upload finished but the server response was unreadable.", E.JSON_PARSE_FAILED);
     }
     complete(data);
   })().catch((err) => {

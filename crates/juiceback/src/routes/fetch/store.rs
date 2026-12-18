@@ -10,6 +10,7 @@ use super::{
 use crate::{
     cobalt::FetchOptions,
     db::{self, FileRecord},
+    error::AppError,
     state::AppState,
 };
 
@@ -106,6 +107,13 @@ pub(crate) async fn download_and_store(
     if let Err(e) = db::insert_pending_file(state, record.clone()).await {
         return Err(format!("failed to reserve file slot: {e:?}"));
     }
+
+    let max_size = match crate::quota::remaining_quota_for_upload(state, user_id, None).await {
+        Ok(Some(rem)) => max_size.min(rem),
+        Ok(None) => max_size,
+        Err(AppError::QuotaExceeded(msg)) => return Err(msg),
+        Err(err) => return Err(format!("{err:?}")),
+    };
 
     let mut cleanup = CleanupOnDrop {
         state: Arc::clone(state),
@@ -897,6 +905,8 @@ async fn finalize_stored_file(
         .await
     {
         tracing::warn!("fetch: could not register ownership: {e:?}");
+    } else {
+        crate::quota::notify_quota_updated(state, user_id);
     }
     Ok(record.id)
 }

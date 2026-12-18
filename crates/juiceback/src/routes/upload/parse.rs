@@ -32,6 +32,7 @@ pub struct UploadParams {
 pub async fn parse_multipart(
     multipart: &mut Multipart,
     state: &Arc<AppState>,
+    user_id: &str,
     is_gzip: bool,
     reservation_token: Option<&str>,
     default_capability: String,
@@ -140,6 +141,19 @@ pub async fn parse_multipart(
                 .map(|r| r.size_bytes.max(0) as u64)
                 .filter(|size| *size > 0);
 
+            let quota_limit = crate::quota::remaining_quota_for_upload(
+                state,
+                user_id,
+                reservation.as_ref().map(|r| r.id.as_str()),
+            )
+            .await?
+            .map(|rem| {
+                (
+                    i64::try_from(rem).unwrap_or(i64::MAX),
+                    state.config.storage_quota_bytes,
+                )
+            });
+
             if protected {
                 let upload_protection = super::protected::resolve_multipart_protection(
                     state,
@@ -158,6 +172,7 @@ pub async fn parse_multipart(
                         &mime_type,
                         selected_host.as_deref(),
                         max_size as i64,
+                        quota_limit,
                         &file_capability,
                         danger,
                         &dek,
@@ -172,6 +187,7 @@ pub async fn parse_multipart(
                         &mime_type,
                         selected_host.as_deref(),
                         max_size as i64,
+                        quota_limit,
                         &file_capability,
                         &dek,
                     )
@@ -189,6 +205,7 @@ pub async fn parse_multipart(
                     &mime_type,
                     selected_host.as_deref(),
                     max_size as i64,
+                    quota_limit,
                     &file_capability,
                     danger,
                     live_total,
@@ -216,6 +233,7 @@ pub async fn parse_multipart(
                     &mime_type,
                     selected_host.as_deref(),
                     max_size as i64,
+                    quota_limit,
                     &file_capability,
                     live_total,
                 )

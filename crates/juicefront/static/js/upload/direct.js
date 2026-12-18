@@ -44,6 +44,8 @@ function startDirectUpload(item, file, controls) {
               reserveRawUrl,
               reserveDownloadUrl,
               reserveDeleteToken,
+              reserveCleanupId: reserveId,
+              reserveCleanupToken: reserveDeleteToken,
               serverId: reserveId
             });
         }

@@ -120,6 +120,7 @@ pub fn test_config() -> Config {
         embed_promote_max_bytes: 25 * 1024 * 1024,
         embed_promote_cooldown_secs: 21600,
         embed_promote_min_ttl_remaining_secs: 3600,
+        storage_quota_bytes: juiceback::constants::DEFAULT_STORAGE_QUOTA_BYTES,
     }
 }
 
@@ -247,6 +248,7 @@ pub fn fetch_config_with_delay(
         embed_promote_max_bytes: 25 * 1024 * 1024,
         embed_promote_cooldown_secs: 21600,
         embed_promote_min_ttl_remaining_secs: 3600,
+        storage_quota_bytes: juiceback::constants::DEFAULT_STORAGE_QUOTA_BYTES,
     }
 }
 

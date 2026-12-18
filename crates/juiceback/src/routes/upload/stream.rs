@@ -71,6 +71,25 @@ pub fn spawn_upload_push(
     (tx, push_handle)
 }
 
+fn check_size_and_quota(
+    total_bytes: i64,
+    max_size: i64,
+    quota_limit: Option<(i64, u64)>,
+) -> Result<(), AppError> {
+    if total_bytes > max_size {
+        return Err(AppError::PayloadTooLarge);
+    }
+    if let Some((remaining, limit)) = quota_limit
+        && total_bytes > remaining
+    {
+        return Err(crate::quota::quota_exceeded_error(
+            u64::try_from(remaining).unwrap_or(0),
+            limit,
+        ));
+    }
+    Ok(())
+}
+
 #[expect(clippy::too_many_arguments, reason = "pipeline context threading")]
 pub async fn stream_upload_to_juicehost(
     mut field: axum::extract::multipart::Field<'_>,
@@ -80,6 +99,7 @@ pub async fn stream_upload_to_juicehost(
     mime_type: &str,
     host: Option<&str>,
     max_size: i64,
+    quota_limit: Option<(i64, u64)>,
     capability: &str,
     live_total: Option<u64>,
 ) -> Result<(i64, u64, std::time::Duration, std::time::Duration), AppError> {
@@ -118,9 +138,7 @@ pub async fn stream_upload_to_juicehost(
     }
 
     total_bytes += first_chunk.len() as i64;
-    if total_bytes > max_size {
-        return Err(AppError::PayloadTooLarge);
-    }
+    check_size_and_quota(total_bytes, max_size, quota_limit)?;
     chunk_count += 1;
     let send_start = std::time::Instant::now();
     if tx.send(Ok(first_chunk)).await.is_err() {
@@ -135,9 +153,7 @@ pub async fn stream_upload_to_juicehost(
         AppError::InvalidMultipart
     })? {
         total_bytes += chunk.len() as i64;
-        if total_bytes > max_size {
-            return Err(AppError::PayloadTooLarge);
-        }
+        check_size_and_quota(total_bytes, max_size, quota_limit)?;
         chunk_count += 1;
         let send_start = std::time::Instant::now();
         if tx.send(Ok(chunk)).await.is_err() {
@@ -297,14 +313,28 @@ where
     }
 }
 
-/// Caps the decoded size (zip-bomb defence); the first `FILE_SNIFF_PREFIX_LEN`
-/// bytes are validated.
 pub async fn pipe_gunzip_to_sender<S>(
     stream: S,
     tx: &mpsc::Sender<Result<Bytes, String>>,
     filename: &str,
     danger: crate::file_validation::ProtectionLevel,
     max_size: i64,
+) -> Result<i64, AppError>
+where
+    S: futures::Stream<Item = Result<Bytes, std::io::Error>>,
+{
+    pipe_gunzip_to_sender_with_quota(stream, tx, filename, danger, max_size, None).await
+}
+
+/// Caps the decoded size (zip-bomb defence); the first `FILE_SNIFF_PREFIX_LEN`
+/// bytes are validated.
+pub async fn pipe_gunzip_to_sender_with_quota<S>(
+    stream: S,
+    tx: &mpsc::Sender<Result<Bytes, String>>,
+    filename: &str,
+    danger: crate::file_validation::ProtectionLevel,
+    max_size: i64,
+    quota_limit: Option<(i64, u64)>,
 ) -> Result<i64, AppError>
 where
     S: futures::Stream<Item = Result<Bytes, std::io::Error>>,
@@ -327,6 +357,7 @@ where
             Err(GunzipError::Decode(_)) => return Err(AppError::GzipDecodeFailed),
         };
         decoded_total = decoded_total.saturating_add(chunk.len() as i64);
+        check_size_and_quota(decoded_total, max_size, quota_limit)?;
         if !validated {
             sniff.extend_from_slice(&chunk);
             if sniff.len() < crate::constants::FILE_SNIFF_PREFIX_LEN {
@@ -391,6 +422,7 @@ pub async fn stream_gzip_upload_to_juicehost(
     mime_type: &str,
     host: Option<&str>,
     max_size: i64,
+    quota_limit: Option<(i64, u64)>,
     capability: &str,
     danger: crate::file_validation::ProtectionLevel,
     live_total: Option<u64>,
@@ -403,8 +435,15 @@ pub async fn stream_gzip_upload_to_juicehost(
 
     let chunk_stream = multipart_chunk_stream(field, max_size);
 
-    let decode_result =
-        pipe_gunzip_to_sender(Box::pin(chunk_stream), &tx, filename, danger, max_size).await;
+    let decode_result = pipe_gunzip_to_sender_with_quota(
+        Box::pin(chunk_stream),
+        &tx,
+        filename,
+        danger,
+        max_size,
+        quota_limit,
+    )
+    .await;
     drop(tx);
     let read_time = read_start.elapsed();
     let total_bytes = decode_result?;
@@ -441,6 +480,7 @@ pub async fn stream_protected_upload_to_juicehost(
     mime_type: &str,
     host: Option<&str>,
     max_size: i64,
+    quota_limit: Option<(i64, u64)>,
     capability: &str,
     dek: &crate::crypto_file::FileKey,
 ) -> Result<(i64, [u8; crate::crypto_file::HEADER_LEN]), AppError> {
@@ -469,6 +509,8 @@ pub async fn stream_protected_upload_to_juicehost(
         }
     }
 
+    let mut spooled_bytes = first_chunk.len() as i64;
+    check_size_and_quota(spooled_bytes, max_size, quota_limit)?;
     let (spool_tx, spool_handle) = crate::routes::upload::protected::spawn_spool_task(max_size);
     if spool_tx.send(Ok(first_chunk)).await.is_err() {
         return Err(AppError::TaskPanicked("spool task gone".into()));
@@ -477,6 +519,8 @@ pub async fn stream_protected_upload_to_juicehost(
         tracing::warn!("protected upload chunk read error: {:?}", e);
         AppError::InvalidMultipart
     })? {
+        spooled_bytes += chunk.len() as i64;
+        check_size_and_quota(spooled_bytes, max_size, quota_limit)?;
         if spool_tx.send(Ok(chunk)).await.is_err() {
             break;
         }
@@ -540,6 +584,7 @@ pub async fn stream_protected_gzip_upload_to_juicehost(
     mime_type: &str,
     host: Option<&str>,
     max_size: i64,
+    quota_limit: Option<(i64, u64)>,
     capability: &str,
     danger: crate::file_validation::ProtectionLevel,
     dek: &crate::crypto_file::FileKey,
@@ -547,12 +592,13 @@ pub async fn stream_protected_gzip_upload_to_juicehost(
     let (spool_tx, spool_handle) = crate::routes::upload::protected::spawn_spool_task(max_size);
     let chunk_stream = multipart_chunk_stream(field, max_size);
 
-    pipe_gunzip_to_sender(
+    pipe_gunzip_to_sender_with_quota(
         Box::pin(chunk_stream),
         &spool_tx,
         filename,
         danger,
         max_size,
+        quota_limit,
     )
     .await?;
     drop(spool_tx);

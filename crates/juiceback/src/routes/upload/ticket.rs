@@ -76,20 +76,43 @@ pub fn mint_ticket(
         .map_err(|e| AppError::Internal(format!("JWT encoding failed: {e}")))
 }
 
-/// Both must land or the id is unusable.
+/// Atomically checks the user's quota and inserts both the pending file and
+/// client ownership link.
 pub async fn insert_owned_pending(
     state: &Arc<AppState>,
     user_id: &str,
     record: FileRecord,
     op: &'static str,
 ) -> Result<FileRecord, AppError> {
-    let record = db::insert_pending_file(state, record).await?;
-    let owned_record = record.clone();
-    let owner = user_id.to_string();
-    state
-        .db_call(op, move |db| db::add_client_file(db, &owner, &owned_record))
+    let owner = user_id.to_owned();
+    let now = chrono::Utc::now().timestamp();
+    let extra_in_flight = crate::quota::in_flight_tus_bytes(state, user_id);
+    let limit_bytes = state.config.storage_quota_bytes;
+    let outcome = state
+        .db_call(op, move |db| {
+            db::reserve_owned_pending_with_quota(
+                db,
+                &owner,
+                record.clone(),
+                now,
+                extra_in_flight,
+                limit_bytes,
+            )
+        })
         .await?;
-    Ok(record)
+    match outcome {
+        db::ReserveQuotaOutcome::Reserved(reserved) => {
+            crate::quota::notify_quota_updated(state, user_id);
+            Ok(*reserved)
+        }
+        db::ReserveQuotaOutcome::Exceeded {
+            used_bytes,
+            limit_bytes,
+        } => Err(crate::quota::quota_exceeded_error(
+            limit_bytes.saturating_sub(used_bytes),
+            limit_bytes,
+        )),
+    }
 }
 
 /// Shared by the direct and parallel complete handlers: the ticket must name

@@ -1,5 +1,7 @@
+import { JuiceboxUploadConfig } from "./upload-config.js"
+const { UPLOAD_URL } = JuiceboxUploadConfig;
 import { JuiceboxUploadErrors } from "./upload-errors.js"
-const { classifyFailure } = JuiceboxUploadErrors;
+const { classifyFailure, parseServerError } = JuiceboxUploadErrors;
 
 export function extractServerId(url) {
   const m = url.match(/\/f\/([A-Za-z0-9_-]+)/);
@@ -19,6 +21,41 @@ export function generateId() {
  */
 function uploadFailure(phase, item, err, extra) {
   return classifyFailure({ phase, item, err, ...(extra || {}) });
+}
+function codedError(message, code) {
+  const err = new Error(message);
+  if (code) err.code = code;
+  return err;
+}
+/** Builds an error with the server status and body so quota and limit replies survive classification. */
+function httpFailure(status, body, fallbackCode) {
+  const text = body == null ? "" : String(body);
+  const err = new Error("");
+  err.status = status;
+  err.body = text;
+  try {
+    const parsed = parseServerError(text);
+    if (parsed.code) err.code = parsed.code;
+    if (parsed.message) err.serverMessage = parsed.message;
+  } catch {}
+  if (!err.code && fallbackCode) err.code = fallbackCode;
+  const statusSentence = status
+    ? "The server returned HTTP " + status + "."
+    : "The request did not reach the server.";
+  err.message = err.serverMessage || statusSentence;
+  return err;
+}
+/** Best-effort release so a cancelled upload stops holding storage quota. */
+function releaseReservation(id, token) {
+  if (!id || !token)
+    return;
+  try {
+    fetch(`${UPLOAD_URL}/file/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+      headers: { "X-Delete-Token": token },
+      keepalive: true
+    }).catch(() => {});
+  } catch {}
 }
 
 // rAF is absent in workers and tests; fall back so LiveProgress stays usable there.
@@ -103,13 +140,16 @@ async function gzipBlob(blob) {
   return new Response(blob.stream().pipeThrough(new CompressionStream("gzip"))).blob();
 }
 
-export { uploadFailure, LiveProgress, gzipBlob };
+export { uploadFailure, codedError, httpFailure, releaseReservation, LiveProgress, gzipBlob };
 
 /** Public API for JuiceboxCommon. */
 export class JuiceboxCommon {
   static extractServerId = extractServerId;
   static generateId = generateId;
   static uploadFailure = uploadFailure;
+  static codedError = codedError;
+  static httpFailure = httpFailure;
+  static releaseReservation = releaseReservation;
   static LiveProgress = LiveProgress;
   static gzipBlob = gzipBlob;
 }

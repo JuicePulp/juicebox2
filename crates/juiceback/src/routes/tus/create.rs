@@ -42,7 +42,7 @@ fn metadata_filename(metadata: &[(String, String)]) -> String {
         )),
         (status = 400, description = "Invalid metadata, parallel tuple, or batch_lengths"),
         (status = 409, description = "Parallel part already exists (Location or X-Juicebox-Part-Completing)"),
-        (status = 413, description = "File too large"),
+        (status = 413, description = "File too large or the per-user storage quota was exceeded (`QUOTA_EXCEEDED`)"),
         (status = 429, description = "Rate limit exceeded or too many TUS sessions"),
     ),
     tag = "Uploads",
@@ -248,6 +248,19 @@ pub async fn create_upload_handler(
         0
     };
 
+    let desired_size = requested_size;
+    if !has_reservation {
+        crate::quota::check_quota_for_size(&state, &user_id, desired_size, None).await?;
+    } else if desired_size > reservation_bytes {
+        crate::quota::check_quota_for_size(
+            &state,
+            &user_id,
+            desired_size - reservation_bytes,
+            reserve_id.as_deref(),
+        )
+        .await?;
+    }
+
     if !has_reservation {
         storage_host = crate::storage_client::resolve_capacity_host(
             &state,
@@ -446,7 +459,7 @@ pub async fn create_upload_handler(
         reservation_token,
         capability: file_capability.clone(),
         patch_lock: Arc::new(tokio::sync::Mutex::new(())),
-        user_id,
+        user_id: user_id.clone(),
         upload_mode: storage_upload_mode,
         push_rx: Some(rx),
         password_hash,
@@ -464,6 +477,9 @@ pub async fn create_upload_handler(
 
     state.tus.insert(id.clone(), upload);
     state.tus_senders.insert(id.clone(), tx);
+    if !has_reservation {
+        crate::quota::notify_quota_updated(&state, &user_id);
+    }
 
     if let Some((target, parts)) = live_registration
         && let Err(error) = crate::storage_client::register_live_upload(
@@ -851,6 +867,10 @@ async fn create_batch_parts(batch: BatchCreate<'_>, lengths: &[u64]) -> Result<R
     {
         // Live preview is best effort; the upload must not fail because of it.
         tracing::warn!("tus live preview unavailable for {target}: {error}");
+    }
+
+    if batch.reserve_id.is_none() {
+        crate::quota::notify_quota_updated(state, batch.user_id);
     }
 
     let body = serde_json::json!({ "parts": parts });

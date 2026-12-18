@@ -133,66 +133,66 @@ export const ERROR_NAME = Object.freeze(Object.entries(E).reduce((acc, [name, co
 
 /** Specific, English-language descriptions keyed by INTEGER code. */
 export const ERROR_TEXT = Object.freeze({
-  1000: "We don't really know what happened there... Sorry!",
-  2000: "The browser could not complete the request to the server",
-  2001: "The connection was interrupted before the server replied",
-  1014: "The upload took too long and timed out before the server replied",
-  1013: "The upload stalled: no data arrived before the server's idle deadline",
-  4000: "The server returned an error while handling the upload",
-  4002: "The server is busy right now, please try again in a moment",
-  4003: "The upload service is temporarily unavailable",
-  2003: "An upstream gateway rejected the upload request",
-  2004: "An upstream gateway timed out before the upload server replied",
-  2002: "The edge network reported an origin failure, retry in a moment",
-  3000: "The upload request was malformed or missing required fields",
-  3001: "The request was not authorized, refresh the page and try again",
-  3002: "The upload session expired, refresh the page and try again",
-  3003: "The upload session could not be initialized, refresh the page",
-  3004: "The upload session was rejected by the server, refresh and retry",
-  3005: "This upload is not permitted by the server's policy",
-  3006: "The upload endpoint or file was not found on the server",
-  3007: "The upload reservation no longer exists, start a new upload",
-  3008: "The server does not allow this request method for uploads",
-  3009: "The server reported a conflict with an existing upload",
-  3011: "The server did not return a usable upload reservation",
-  3012: "Another upload already claimed this reservation, retry",
-  3013: "The one-time upload ticket is invalid",
-  3014: "The one-time upload ticket expired before the data arrived",
-  5001: "The resumable upload session could not be created",
-  5002: "A resumable upload chunk could not be delivered",
-  5003: "The server's resume offset did not match the client's position",
-  5004: "The resumable upload could not be finalized",
-  5000: "The resumable upload protocol reported an error",
-  5005: "The server could not assemble the uploaded parts into one file",
-  1005: "The file is larger than the server allows for this link lifetime",
-  1006: "This file type is blocked by the server's safety policy",
-  1004: "One or more upload fields failed validation",
-  1008: "The server's response could not be understood",
-  1003: "The server's JSON response could not be parsed",
-  1002: "The file could not be compressed before uploading",
-  1015: "The uploaded data did not match its checksum, retry the upload",
-  4009: "The server could not move the file into its final storage location",
-  4001: "The upload server hit an internal error",
-  1001: "The upload was cancelled before it finished",
-  1010: "The background upload worker stopped responding",
-  1011: "A message to the background upload worker could not be delivered",
-  1012: "The upload stopped making progress before it finished",
-  3010: "Too many upload requests were made, wait a moment and retry",
-  4007: "The server's storage is full, try a shorter retention time",
-  1007: "The storage quota for this upload was exceeded",
-  4006: "The file's media type is not accepted by the upload endpoint",
-  1016: "All automatic retry attempts were used up, try again manually",
-  4004: "The server does not implement this upload feature",
-  4005: "The server detected a redirect loop while processing the upload",
-  1009: "The server returned an unreadable response",
-  4008: "An upstream service failed while processing the upload",
-  5006: "One or more file parts failed to upload",
-  5007: "The server could not complete the upload",
-  5008: "The uploaded parts could not be assembled into the final file",
-  4010: "The server could not verify the uploaded file",
-  1017: "The upload link expired",
-  1018: "The upload identifier is invalid",
-  1019: "We don't really know what happened there... Sorry!",
+  1000: "An unknown error occurred while uploading. Please try again.",
+  2000: "The browser could not complete the request to the server.",
+  2001: "The connection was interrupted before the server replied.",
+  1014: "The upload took too long and timed out before the server replied.",
+  1013: "The upload stalled because no data arrived before the server's idle deadline.",
+  4000: "The server returned an error while handling the upload.",
+  4002: "The server is busy right now. Please try again in a moment.",
+  4003: "The upload service is temporarily unavailable.",
+  2003: "An upstream gateway rejected the upload request.",
+  2004: "An upstream gateway timed out before the upload server replied.",
+  2002: "The edge network reported an origin failure. Retry in a moment.",
+  3000: "The upload request was malformed or missing required fields.",
+  3001: "The request was not authorized. Refresh the page and try again.",
+  3002: "The upload session expired. Refresh the page and try again.",
+  3003: "The upload session could not be initialized. Refresh the page.",
+  3004: "The upload session was rejected by the server. Refresh the page and retry.",
+  3005: "This upload is not permitted by the server's policy.",
+  3006: "The upload endpoint or file was not found on the server.",
+  3007: "The upload reservation no longer exists. Start a new upload.",
+  3008: "The server does not allow this request method for uploads.",
+  3009: "The server reported a conflict with an existing upload.",
+  3011: "The server did not return a usable upload reservation.",
+  3012: "Another upload already claimed this reservation. Retry the upload.",
+  3013: "The one-time upload ticket is invalid.",
+  3014: "The one-time upload ticket expired before the data arrived.",
+  5001: "The resumable upload session could not be created.",
+  5002: "The resumable upload chunk could not be delivered.",
+  5003: "The server's resume offset did not match the client's position.",
+  5004: "The resumable upload could not be finalized.",
+  5000: "The resumable upload protocol reported an error.",
+  5005: "The server could not assemble the uploaded parts into one file.",
+  1005: "The file is larger than the server allows for this link lifetime.",
+  1006: "This file type is blocked by the server's safety policy.",
+  1004: "One or more upload fields failed validation.",
+  1008: "The server's response could not be understood.",
+  1003: "The server's JSON response could not be parsed.",
+  1002: "The file could not be compressed before uploading.",
+  1015: "The uploaded data did not match its checksum. Retry the upload.",
+  4009: "The server could not move the file into its final storage location.",
+  4001: "The upload server hit an internal error.",
+  1001: "The upload was cancelled before it finished.",
+  1010: "The background upload worker stopped responding.",
+  1011: "A message to the background upload worker could not be delivered.",
+  1012: "The upload stopped making progress before it finished.",
+  3010: "Too many upload requests were made. Wait a moment and retry.",
+  4007: "The server's storage is full. Try a shorter retention time.",
+  1007: "This upload would exceed your storage quota. Delete some files to free space and try again.",
+  4006: "The file's media type is not accepted by the upload endpoint.",
+  1016: "All automatic retry attempts were used up. Try again manually.",
+  4004: "The server does not implement this upload feature.",
+  4005: "The server detected a redirect loop while processing the upload.",
+  1009: "The server returned an unreadable response.",
+  4008: "An upstream service failed while processing the upload.",
+  5006: "One or more file parts failed to upload.",
+  5007: "The server could not complete the upload.",
+  5008: "The uploaded parts could not be assembled into the final file.",
+  4010: "The server could not verify the uploaded file.",
+  1017: "The upload link expired.",
+  1018: "The upload identifier is invalid.",
+  1019: "An unknown error occurred while uploading. Please try again.",
 });
 
 /** HTTP status to integer code mapping. Status 0 is a failed transport, never a default. */
@@ -372,6 +372,16 @@ function codeFromError(err) {
   return 0;
 }
 
+function appendSentence(message, detail) {
+  const base = typeof message === "string" ? message.trim() : "";
+  const extra = typeof detail === "string" ? detail.trim() : "";
+  if (!extra) return base;
+  if (!base) return /[.!?]$/.test(extra) ? extra : extra + ".";
+  const separator = /[.!?]$/.test(base) ? " " : ". ";
+  const sentence = extra.charAt(0).toUpperCase() + extra.slice(1);
+  return base + separator + sentence + (/[.!?]$/.test(sentence) ? "" : ".");
+}
+
 /**
  * Turn any upload failure into `{errorCode, errorMessage}` with an INTEGER code.
  *
@@ -381,6 +391,13 @@ function codeFromError(err) {
  * is lost.
  */
 export function classifyFailure({ phase, err, status, statusText, body, code, message, item } = {}) {
+  if (err && typeof err === "object") {
+    if (status == null && err.status != null) status = err.status;
+    if ((body == null || body === "") && err.body != null) body = err.body;
+    if ((code == null || code === "") && err.code != null) code = err.code;
+    if ((message == null || message === "") && typeof err.serverMessage === "string")
+      message = err.serverMessage;
+  }
   let errorCode = 0;
   let errorMessage = "";
   let messageFromServer = false;
@@ -428,21 +445,21 @@ export function classifyFailure({ phase, err, status, statusText, body, code, me
 
   // Surface the HTTP status when the message did not come from the server.
   if (!messageFromServer && status != null && status !== "" && Number(status) !== 0) {
-    const label = statusText ? "HTTP " + status + " " + statusText : "HTTP " + status;
-    if (!errorMessage.includes(label) && !errorMessage.includes("HTTP " + status))
-      errorMessage += (errorMessage ? " (" : "") + label + (errorMessage ? ")" : "");
+    const statusSentence = "The server returned HTTP " + status + ".";
+    if (!errorMessage.includes("HTTP " + status) && !errorMessage.includes("status " + status))
+      errorMessage = appendSentence(errorMessage, statusSentence);
   }
 
   // Keep useful original error detail without duplicating the chosen message.
   if (err && typeof err.message === "string" && !isGenericMessage(err.message)) {
     const original = err.message.trim();
     if (original !== String(errorCode) && original !== ERROR_NAME[errorCode] && !errorMessage.includes(original))
-      errorMessage += (errorMessage ? "; " : "") + original;
+      errorMessage = appendSentence(errorMessage, original);
   }
 
   // An unrecognised server code must survive even though the UI shows [1019].
-  if (errorCode === E.UNKNOWN && rawCode && !errorMessage.includes("Server code: " + rawCode))
-    errorMessage += (errorMessage ? "; " : "") + "Server code: " + rawCode;
+  if (errorCode === E.UNKNOWN && rawCode && !errorMessage.includes(rawCode))
+    errorMessage = appendSentence(errorMessage, "The server returned an unknown error code: " + rawCode + ".");
 
   try {
     if (typeof console !== "undefined" && console && typeof console.error === "function")
@@ -474,7 +491,11 @@ export function formatError(errorCode, rawMessage) {
   const displayCode = code || E.UPLOAD_FAILED;
   if (message.includes("[" + displayCode + "]"))
     return message;
-  return message + " [" + displayCode + "]";
+  const trimmed = message.trim();
+  const suffix = " [" + displayCode + "]";
+  if (/[.!?]$/.test(trimmed))
+    return trimmed.slice(0, -1) + suffix + trimmed.slice(-1);
+  return trimmed + suffix;
 }
 
 /** Public API for JuiceboxUploadErrors. */

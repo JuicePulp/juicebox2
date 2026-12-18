@@ -97,6 +97,9 @@ mint_burst = 15
 # Secure cookies are never sent back over http.
 secure_cookies = true
 direct_upload_enabled = false
+# Per-user storage quota in bytes. 0 disables the quota; set it in juiceback only.
+# Example: 10737418240 = 10 GiB.
+storage_quota_bytes = 0
 
 [regions]
 # Per-region public juicehost map. TOML-only.

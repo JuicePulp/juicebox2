@@ -51,6 +51,7 @@ pub struct ReserveResponse {
     request_body = ReserveUploadRequest,
     responses(
         (status = 200, description = "Upload slot reserved", body = ReserveResponse),
+        (status = 413, description = "File exceeds the configured limit or the per-user storage quota (`QUOTA_EXCEEDED`)"),
         (status = 429, description = "Rate limit exceeded"),
     ),
     tag = "Uploads",
@@ -174,7 +175,7 @@ fn build_upload_response(
     request_body(content_type = "multipart/form-data", description = "File upload with optional metadata fields (host, upload_mode, ttl_hours). Completing reserve_id requires x-delete-token."),
     responses(
         (status = 200, description = "File uploaded successfully", body = UploadResponse),
-        (status = 413, description = "File too large"),
+        (status = 413, description = "File too large or the per-user storage quota was exceeded (`QUOTA_EXCEEDED`)"),
         (status = 403, description = "Missing or invalid reservation delete token"),
         (status = 429, description = "Rate limit exceeded"),
     ),
@@ -213,6 +214,7 @@ pub async fn upload_handler(
     let params = Box::pin(parse_multipart(
         &mut multipart,
         &state,
+        &user_id,
         is_gzip,
         reservation_token,
         fresh_capability,
@@ -302,11 +304,13 @@ pub async fn upload_handler(
     };
 
     let owned_record = record.clone();
+    let uid_for_own = user_id.clone();
     state
         .db_call("own_uploaded_file", move |db| {
-            db::add_client_file(db, &user_id, &owned_record)
+            db::add_client_file(db, &uid_for_own, &owned_record)
         })
         .await?;
+    crate::quota::notify_quota_updated(&state, &user_id);
 
     tracing::info!(
         "upload: id={} size={} mime={} expires_at={} ip={}",

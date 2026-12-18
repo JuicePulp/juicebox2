@@ -9,5 +9,5 @@ pub use files::{
 };
 pub use owned::{
     ClientFilesRequest, ClientFilesResponse, FilePair, OwnedFilesRequest, OwnedFilesResponse,
-    list_client_files_handler, owned_files_handler, put_client_files_handler,
+    list_client_files_handler, owned_files_handler, put_client_files_handler, quota_handler,
 };

@@ -67,7 +67,7 @@ pub struct DirectUploadCompleteRequest {
     request_body = DirectUploadReserveRequest,
     responses(
         (status = 200, description = "Direct upload ticket issued", body = DirectUploadReserveResponse),
-        (status = 413, description = "File exceeds configured limit"),
+        (status = 413, description = "File exceeds the configured limit or the per-user storage quota (`QUOTA_EXCEEDED`)"),
     ),
     tag = "Uploads",
 )]
@@ -283,5 +283,6 @@ pub async fn direct_upload_complete_handler(
             .await;
     }
 
+    crate::quota::notify_quota_updated(&state, &user_id);
     Ok(upload_json_response(&state, &completed, true, &headers))
 }

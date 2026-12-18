@@ -2,6 +2,7 @@ use utoipa::OpenApi;
 
 use crate::{
     db::{BanRecord, FeedbackRecord, HostApiKeyRecord, HostNodeRecord, HosterRecord, ReportRecord},
+    quota::QuotaSnapshot,
     routes::{
         admin::{
             AdminApiKeysResponse, AdminBansResponse, AdminFeedbackEntry, AdminFeedbackResponse,
@@ -31,7 +32,7 @@ use crate::{
 #[openapi(
     info(
         title = "Juicebox API",
-        description = "Public HTTP API for Juicebox... a privacy-first file hosting service.\n\nUpload files via multipart form, TUS resumable uploads, or direct device-to-device uploads (use /upload/direct/reserve with device_id). Manage files by renewing IDs, deleting, or looking up owned files. Pair juicebox-plus devices for direct uploads.\n\nEvery endpoint returns JSON unless you send an `Accept: text/html` header, in which case some return HTML.",
+        description = "Public HTTP API for Juicebox... a privacy-first file hosting service.\n\nUpload files via multipart form, TUS resumable uploads, or direct device-to-device uploads (use /upload/direct/reserve with device_id). Manage files by renewing IDs, deleting, or looking up owned files. Pair juicebox-plus devices for direct uploads.\n\nWhen a per-user storage quota is configured on the server, uploads are checked against it and rejected with HTTP 413 and error code `QUOTA_EXCEEDED` when the limit would be exceeded. GET /api/quota returns the current usage snapshot, and /api/config exposes `storage_quota_bytes` when the quota is enabled.\n\nEvery endpoint returns JSON unless you send an `Accept: text/html` header, in which case some return HTML.",
         version = "1.0.0",
         license(name = "GPL-3.0-only", identifier = "GPL-3.0-only"),
         contact(name = "Juicebox", url = "https://box.juicey.dev"),
@@ -59,6 +60,7 @@ use crate::{
         crate::routes::manage::files::delete_file_form_handler,
         crate::routes::manage::files::renew_file_id_handler,
         crate::routes::manage::owned::owned_files_handler,
+        crate::routes::manage::owned::quota_handler,
         crate::routes::manage::owned::list_client_files_handler,
         crate::routes::manage::owned::put_client_files_handler,
 
@@ -145,6 +147,7 @@ use crate::{
         RenewRequest,
         OwnedFilesRequest,
         OwnedFilesResponse,
+        QuotaSnapshot,
         ClientFilesRequest,
         ClientFilesResponse,
 
