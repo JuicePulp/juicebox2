@@ -14,6 +14,7 @@ pub mod hosts;
 pub mod jobs;
 pub mod mint_limiter;
 pub mod notify;
+pub mod quota;
 pub mod reservation;
 pub mod routes;
 pub mod state;

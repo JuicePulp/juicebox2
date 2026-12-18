@@ -324,6 +324,7 @@
   "files.fallback_title": "Vos fichiers",
   "files.fallback_subtitle": "Gérez vos fichiers envoyés",
   "files.fallback_empty": "Aucun fichier envoyé pour le moment.",
+  "files.quota_remaining": "Quota restant",
   "upload.remove_from_queue": "Retirer de la file",
   "upload.progress_aria": "Progression de l'envoi",
   "upload.queued_aria": "Fichiers en attente",

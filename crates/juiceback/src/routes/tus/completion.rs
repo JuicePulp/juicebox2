@@ -186,6 +186,7 @@ pub(crate) async fn finish_tus_upload(
             db::add_client_file(db, &owner, &owned_record)
         })
         .await?;
+    crate::quota::notify_quota_updated(state, &meta.user_id);
 
     // The client hash covers parallel parts too; a single push's digest is
     // computed server-side. Registration re-checks liveness and ownership.

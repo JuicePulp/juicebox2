@@ -317,6 +317,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
 
     let small_payload_routes = Router::new()
         .route("/api/owned-files", post(manage::owned_files_handler))
+        .route("/api/quota", get(manage::quota_handler))
         .route("/api/gateway/params/{id}", get(gateway::params_handler))
         .route("/api/gateway/unlock", post(gateway::unlock_handler))
         .route(

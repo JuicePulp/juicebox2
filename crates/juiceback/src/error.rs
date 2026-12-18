@@ -35,6 +35,8 @@ pub enum AppError {
 
     #[error("file exceeds the maximum allowed size")]
     PayloadTooLarge,
+    #[error("{0}")]
+    QuotaExceeded(String),
     #[error("too many uploads")]
     RateLimited,
 
@@ -115,6 +117,11 @@ impl IntoResponse for AppError {
                 StatusCode::PAYLOAD_TOO_LARGE,
                 "FILE_TOO_LARGE",
                 "File exceeds the maximum allowed size",
+            ),
+            Self::QuotaExceeded(ref msg) => (
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "QUOTA_EXCEEDED",
+                msg.as_str(),
             ),
             Self::RateLimited => (
                 StatusCode::TOO_MANY_REQUESTS,

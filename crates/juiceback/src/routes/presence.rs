@@ -326,7 +326,7 @@ pub async fn device_status_handler(
     get,
     path = "/api/presence",
     responses(
-        (status = 200, description = "SSE stream of device connect/disconnect/ping events"),
+        (status = 200, description = "SSE stream of device connect/disconnect/ping events. When a per-user storage quota is enabled, also emits `quota_updated` events with `used_bytes`, `limit_bytes`, and `remaining_bytes`."),
     ),
     tag = "Devices",
 )]
@@ -379,6 +379,19 @@ pub async fn presence_sse_handler(
         });
         yield Ok(Event::default().data(initial.to_string()));
 
+        if state_clone.config.storage_quota_bytes > 0
+            && let Ok(snap) =
+                crate::quota::user_quota_snapshot(&state_clone, &user_id_clone, None).await
+        {
+            let quota_evt = serde_json::json!({
+                "type": "quota_updated",
+                "used_bytes": snap.used_bytes,
+                "limit_bytes": snap.limit_bytes,
+                "remaining_bytes": snap.remaining_bytes,
+            });
+            yield Ok(Event::default().data(quota_evt.to_string()));
+        }
+
         let mut rx = tx.subscribe();
         while let Ok(event) = rx.recv().await {
             let data = match event {
@@ -399,6 +412,18 @@ pub async fn presence_sse_handler(
                     serde_json::json!({
                         "type": "ping_response",
                         "device_id": device_id,
+                    })
+                }
+                PresenceEvent::QuotaUpdated {
+                    used_bytes,
+                    limit_bytes,
+                    remaining_bytes,
+                } => {
+                    serde_json::json!({
+                        "type": "quota_updated",
+                        "used_bytes": used_bytes,
+                        "limit_bytes": limit_bytes,
+                        "remaining_bytes": remaining_bytes,
                     })
                 }
             };

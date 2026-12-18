@@ -56,6 +56,8 @@ pub const DTE_MAX_TTL_SECS: i64 = 21600;
 pub const DTE_MINT_LIMIT: u32 = 60;
 pub const DTE_MINT_WINDOW_SECS: u64 = 600;
 pub const DTE_MINT_BURST: u32 = 15;
+/// Per-user quota is opt-in; `0` disables enforcement.
+pub const DEFAULT_STORAGE_QUOTA_BYTES: u64 = 0;
 
 /// Snaps to the nearest allowed value; returns `value` unchanged when the list
 /// is empty (a broken remote config must not bring down the server).

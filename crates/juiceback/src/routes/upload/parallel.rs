@@ -83,7 +83,7 @@ pub struct DirectParallelCompleteRequest {
     responses(
         (status = 200, description = "Parallel direct upload tickets issued; the response carries the caller's delete token for the parent file", body = DirectParallelReserveResponse),
         (status = 400, description = "Invalid request"),
-        (status = 413, description = "File or part size exceeds limits"),
+        (status = 413, description = "File or part size exceeds limits, or the per-user storage quota was exceeded (`QUOTA_EXCEEDED`)"),
     ),
     tag = "Uploads",
 )]
@@ -435,6 +435,7 @@ pub async fn direct_parallel_complete_handler(
             .await;
     }
 
+    crate::quota::notify_quota_updated(&state, &user_id);
     Ok(upload_json_response(&state, &completed, true, &headers))
 }
 

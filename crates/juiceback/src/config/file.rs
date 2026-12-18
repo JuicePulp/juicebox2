@@ -200,6 +200,8 @@ pub struct FeaturesFile {
 
     #[serde(default)]
     pub allow_private_fetch: bool,
+    #[serde(default = "default_storage_quota_bytes")]
+    pub storage_quota_bytes: u64,
 }
 
 #[derive(Debug, Deserialize, Serialize, Default)]
@@ -360,6 +362,10 @@ const fn default_secure_cookies() -> bool {
     true
 }
 
+const fn default_storage_quota_bytes() -> u64 {
+    crate::constants::DEFAULT_STORAGE_QUOTA_BYTES
+}
+
 const fn default_r2_max_bytes() -> u64 {
     10 * 1024 * 1024 * 1024
 }
@@ -479,6 +485,7 @@ impl Default for FeaturesFile {
             secure_cookies: default_secure_cookies(),
             direct_upload_enabled: false,
             allow_private_fetch: false,
+            storage_quota_bytes: default_storage_quota_bytes(),
         }
     }
 }

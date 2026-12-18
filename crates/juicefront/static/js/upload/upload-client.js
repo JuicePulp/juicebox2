@@ -11,6 +11,8 @@ import { JuiceboxUtil } from "../core/util.js"
 const { announce, isTerminal } = JuiceboxUtil;
 import { JuiceboxUploadErrors } from "./upload-errors.js"
 const { E, isResumableError } = JuiceboxUploadErrors;
+import { JuiceboxCommon } from "./common.js"
+const { releaseReservation } = JuiceboxCommon;
 const listeners = new Set;
 let items = [];
 const persistedIds = new Set;
@@ -132,7 +134,7 @@ let workerValidating = false;
 const workerInputs = new Map;
 const workerAckTimers = new Map;
 const workerAcked = new Set;
-// Only item/snapshot deliveries advance this; pong/probe-ok are answered on the
+// Only item/snapshot deliveries advance this. Pong and probe-ok are answered on the
 // tab's own port and cannot prove that broadcasts still reach any tab.
 let lastItemAt = 0;
 // The worker must ack an enqueue within this window or the upload restarts locally.
@@ -815,6 +817,13 @@ export function cancelUpload(id) {
     forgetWorkerItem(id);
     return;
   }
+  const item = localItems.get(id) || items.find((entry) => entry.id === id);
+  if (item) {
+    for (const tusId of uniqueTusIds(item))
+      deleteTus(UPLOAD_URL, tusId);
+    if (item.state !== "done")
+      releaseReservation(item.reserveCleanupId, item.reserveCleanupToken);
+  }
   localHandles.get(id)?.abort();
   releaseLocalClaim(id);
   forgetWorkerItem(id);
@@ -824,6 +833,8 @@ export function removeUpload(id) {
   if (item) {
     for (const tusId of uniqueTusIds(item))
       deleteTus(UPLOAD_URL, tusId);
+    if (item.state !== "done")
+      releaseReservation(item.reserveCleanupId, item.reserveCleanupToken);
   }
   const p = controlPort();
   if (p) {

@@ -182,6 +182,7 @@ pub async fn delete_file_form_handler(
     Form(_params): Form<noscript::DeleteRequest>,
 ) -> Result<Response, AppError> {
     delete_file_inner(&state, &user_id, &id, None).await?;
+    crate::quota::notify_quota_updated(&state, &user_id);
     let mut response = Redirect::to(&format!("/files?deleted={id}")).into_response();
     response.headers_mut().insert(
         header::SET_COOKIE,
@@ -251,6 +252,7 @@ pub async fn delete_file_handler(
         .and_then(|v| v.to_str().ok());
 
     delete_file_inner(&state, &user_id, &id, token).await?;
+    crate::quota::notify_quota_updated(&state, &user_id);
 
     let mut out = HeaderMap::new();
     out.insert(

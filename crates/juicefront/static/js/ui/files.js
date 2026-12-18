@@ -617,6 +617,47 @@ function updateOffline(card) {
   if (banner) banner.hidden = !document.documentElement.hasAttribute("data-backend-offline");
 }
 
+function applyQuota(card, snap) {
+  const el = card.querySelector("[data-files-quota]");
+  if (!el || !snap) return;
+  const limit = Math.max(0, Number(snap.limit_bytes) || 0);
+  if (limit <= 0) return;
+  const used = Math.max(0, Number(snap.used_bytes) || 0);
+  const remaining = snap.remaining_bytes != null
+    ? Math.max(0, Number(snap.remaining_bytes) || 0)
+    : Math.max(0, limit - used);
+  el.setAttribute("data-quota-used", String(used));
+  el.setAttribute("data-quota-limit", String(limit));
+  el.setAttribute("data-quota-remaining", String(remaining));
+  const remEl = el.querySelector("[data-quota-remaining-text]");
+  if (remEl) remEl.textContent = formatSize(remaining);
+  const limEl = el.querySelector("[data-quota-limit-text]");
+  if (limEl) limEl.textContent = formatSize(limit);
+  const pct = Math.max(0, Math.min(100, (remaining / limit) * 100));
+  const fill = el.querySelector("[data-quota-fill]");
+  if (fill) fill.style.width = pct.toFixed(1) + "%";
+  const bar = el.querySelector("[data-quota-bar]");
+  if (bar) {
+    bar.setAttribute("aria-valuemax", String(limit));
+    bar.setAttribute("aria-valuenow", String(remaining));
+  }
+}
+
+async function refreshQuota(card) {
+  if (!card.querySelector("[data-files-quota]")) return;
+  try {
+    const res = await fetch("/api/quota", { headers: { accept: "application/json" }, cache: "no-store" });
+    if (!res.ok) return;
+    applyQuota(card, await res.json());
+  } catch {}
+}
+
+function initQuota(card) {
+  if (!card.querySelector("[data-files-quota]")) return;
+  window.addEventListener("juicebox-quota", (e) => applyQuota(card, e.detail));
+  refreshQuota(card);
+}
+
 // Keyup is lost when focus leaves the window, so `blur` clears the held state too.
 const shiftState = { held: false, attached: false };
 function attachShift(card) {
@@ -668,6 +709,7 @@ export function initFilesCard() {
   });
   updateEmptyState(card);
   updateOffline(card);
+  initQuota(card);
   backfillMissing(card, locale);
   tickTtl(card, locale);
   setInterval(() => {
@@ -681,6 +723,7 @@ export function initFilesCard() {
       el.remove();
       updateEmptyState(card);
     }
+    refreshQuota(card);
   });
   window.addEventListener("juicebox-app-mode", () => {});
 }

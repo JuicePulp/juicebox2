@@ -3,6 +3,10 @@
 <h1 class="upload-header__title"><img src="/static/assets/logo_big.webp?v={{ asset_version }}" alt="Juicebox" class="upload-header__logo" width="64" height="64" loading="eager" fetchpriority="high">{{ title }}</h1>
 {% if subtitle != "" %}<p class="upload-header__subtitle">{{ subtitle }}</p>{% endif %}
 </header>
+{% if quota_enabled %}<div class="files-quota" data-files-quota="" data-quota-used="{{ quota_used }}" data-quota-limit="{{ quota_limit }}" data-quota-remaining="{{ quota_remaining }}">
+<div class="files-quota__label" data-quota-label="">{{ cx.t("files.quota_remaining") }}: <span data-quota-remaining-text="">{{ quota_remaining_text }}</span>/<span data-quota-limit-text="">{{ quota_limit_text }}</span></div>
+<div class="files-quota__track" role="progressbar" aria-label="{{ cx.t("files.quota_remaining") }}" aria-valuemin="0" aria-valuemax="{{ quota_limit }}" aria-valuenow="{{ quota_remaining }}" data-quota-bar=""><span class="files-quota__fill" data-quota-fill="" style="width: {{ quota_pct }}%"></span></div>
+</div>{% endif %}
 <section class="upldfs" data-upldfs="" aria-label="Uploaded files">
 <div class="scroll-element scroll-cover-top" aria-hidden="true"></div>
 <div class="scroll-element sticky-shadow-top" aria-hidden="true"></div>

@@ -11,7 +11,7 @@ const { publicFileInfo } = JuiceboxApi;
 import { JuiceboxUploadErrors } from "./upload-errors.js"
 const { E } = JuiceboxUploadErrors;
 import { JuiceboxCommon } from "./common.js"
-const { generateId, gzipBlob, uploadFailure, LiveProgress } = JuiceboxCommon;
+const { generateId, gzipBlob, uploadFailure, codedError, httpFailure, LiveProgress } = JuiceboxCommon;
 import { JuiceboxHttp } from "./http.js"
 const { ensureUploadSession, fetchWithTimeout, fetchWithRetry, reserveQuickLink, waitForReservedFile, createTusSession } = JuiceboxHttp;
 
@@ -170,7 +170,7 @@ async function uploadTusPart(item, file, sessionId, partIndex, totalParts, signa
         });
         if (created.res && created.res.status === 400 && liveReserveId) {
           await clearReserve?.();
-          throw new Error("Upload reservation expired");
+          throw codedError("The upload reservation expired. Start a new upload.", E.RESERVE_FAILED);
         }
         if (created.res && created.res.status === 413) {
           let body = "";
@@ -186,7 +186,7 @@ async function uploadTusPart(item, file, sessionId, partIndex, totalParts, signa
           return { status: 202 };
         }
         if (created.alreadyExists)
-          throw new Error("TUS part already exists without a resume location");
+          throw codedError("The resumable upload part already exists but has no resume location.", E.TUS_CREATE_FAILED);
         if (created.existing) {
           uploadUrl = `${UPLOAD_URL}${created.existing.location}`;
           resumeOffset = Math.min(partFile.size, created.existing.offset);
@@ -196,11 +196,13 @@ async function uploadTusPart(item, file, sessionId, partIndex, totalParts, signa
             controls.onTusCreate(partTusId, { kind: "part", partIndex });
           }
         } else {
-          if (!created.res.ok)
-            throw new Error(`TUS create failed: ${created.res.status}`);
+          if (!created.res.ok) {
+            const failedBody = await created.res.text().catch(() => "");
+            throw httpFailure(created.res.status, failedBody, E.TUS_CREATE_FAILED);
+          }
           const location = created.res.headers.get("Location");
           if (!location)
-            throw new Error("No TUS location");
+            throw codedError("The server did not return a resumable upload location.", E.TUS_CREATE_FAILED);
           uploadUrl = `${UPLOAD_URL}${location}`;
           const tusIdMatch = location.match(/\/api\/tus\/(.+)$/);
           if (tusIdMatch) {
@@ -318,7 +320,7 @@ async function uploadTusPart(item, file, sessionId, partIndex, totalParts, signa
             if (tries < 3 && !partSignal.aborted) {
               setTimeout(() => attempt(tries + 1), 500 * 2 ** tries + Math.random() * 250);
             } else {
-              reject(new Error(`TUS patch failed: ${x.status || "network"}`));
+              reject(httpFailure(x.status, x.responseText, E.TUS_PATCH_FAILED));
             }
           };
           x.onload = () => {
@@ -350,7 +352,7 @@ async function uploadTusPart(item, file, sessionId, partIndex, totalParts, signa
                 } else if (tries < 3) {
                   setTimeout(() => attempt(tries + 1), (serverOff === null ? 500 : 150) * 2 ** tries + Math.random() * 150);
                 } else {
-                  reject(new Error(`TUS patch failed: 409 at offset ${chunkOffset}`));
+                  reject(codedError(`The server reported an offset conflict at byte ${chunkOffset}.`, E.TUS_PATCH_FAILED));
                 }
               });
               return;
@@ -375,7 +377,9 @@ async function uploadTusPart(item, file, sessionId, partIndex, totalParts, signa
               setTimeout(() => attempt(tries + 1), 1000);
               return;
             }
-            reject(new Error(signal.aborted ? "Upload cancelled" : "chunk dropped"));
+            reject(signal.aborted
+              ? new Error("Upload cancelled")
+              : codedError("The connection stalled while sending an upload chunk.", E.IDLE_TIMEOUT));
           };
           armIdle();
           x.send(body);
@@ -427,7 +431,7 @@ async function uploadTusPart(item, file, sessionId, partIndex, totalParts, signa
         if (signal.aborted)
           throw new Error("Upload cancelled");
         if (healthLost)
-          throw new Error("TUS part session lost");
+          throw codedError("The resumable upload part session was lost.", E.TUS_ERROR);
         if (resyncTarget > 0) {
           // A non-head slot found the server ahead of us. Abort what is still
           // in flight, credit only bytes the server actually holds, and resume
@@ -557,11 +561,11 @@ async function uploadTusPart(item, file, sessionId, partIndex, totalParts, signa
           });
           return { status: 200, data };
         } else {
-          throw new Error(`TUS patch failed: ${r.status}`);
+          throw httpFailure(r.status, r.text, E.TUS_PATCH_FAILED);
         }
       }
       if (healthLost)
-        throw new Error("TUS part session lost");
+        throw codedError("The resumable upload part session was lost.", E.TUS_ERROR);
       await reserveReady;
       const finalReserveId = getReserveId();
       const finalRes = await fetchWithRetry(uploadUrl, {
@@ -586,11 +590,11 @@ async function uploadTusPart(item, file, sessionId, partIndex, totalParts, signa
         return { status: 200, data };
       }
       if (finalRes.status === 404)
-        throw new Error("TUS part session lost during finalize");
+        throw codedError("The resumable upload part session was lost during finalization.", E.TUS_COMPLETE_FAILED);
       // fetchWithRetry returns the last non-ok response, so a 524/5xx would
       // otherwise bypass the part-level retry loop that only catches throws.
       if (finalRes.status === 0 || finalRes.status === 408 || finalRes.status >= 500)
-        throw new Error(`TUS finalize failed: ${finalRes.status}`);
+        throw httpFailure(finalRes.status, await finalRes.text().catch(() => ""), E.TUS_PATCH_FAILED);
       return { status: finalRes.status };
     } finally {
       if (stallTimer)

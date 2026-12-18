@@ -32,6 +32,7 @@ use crate::{
         (status = 200, description = "Fetch job queued", body = FetchStartResponse),
         (status = 400, description = "Invalid or unsafe URL"),
         (status = 404, description = "Cobalt fetching is disabled on this server"),
+        (status = 413, description = "Per-user storage quota was exceeded (`QUOTA_EXCEEDED`)"),
         (status = 429, description = "Rate limit exceeded (3 requests per minute)"),
     ),
     tag = "Cobalt",
@@ -45,6 +46,7 @@ pub async fn fetch_start_handler(
     Json(body): Json<FetchStartRequest>,
 ) -> Result<Json<FetchStartResponse>, AppError> {
     require_cobalt_enabled(&state)?;
+    crate::quota::check_quota_for_size(&state, &user_id, 0, None).await?;
 
     if let Some(message) = juicebox_link_message(&body.url, &state.config) {
         return Err(AppError::BadRequest(message.into()));

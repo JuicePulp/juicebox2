@@ -55,6 +55,7 @@ pub(crate) fn needs_session_db(path: &str) -> bool {
         || path.starts_with("/upload/")
         || path == "/api/tus"
         || path.starts_with("/api/tus/")
+        || path == "/api/quota"
     {
         return true;
     }
@@ -194,6 +195,7 @@ mod tests {
             "/upload/",
             "/upload/reserve",
             "/upload/direct/complete",
+            "/api/quota",
             "/api/tus",
             "/api/tus/abc123",
             "/api/preflight",

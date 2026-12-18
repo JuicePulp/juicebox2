@@ -1233,6 +1233,40 @@ struct FilesTpl {
     has_actions: bool,
     files: Vec<FileRow>,
     asset_version: &'static str,
+    quota_enabled: bool,
+    quota_used: u64,
+    quota_limit: u64,
+    quota_remaining: u64,
+    quota_remaining_text: String,
+    quota_limit_text: String,
+    quota_pct: u64,
+}
+
+#[derive(Deserialize)]
+struct QuotaSnapshot {
+    used_bytes: u64,
+    limit_bytes: u64,
+    remaining_bytes: u64,
+}
+
+async fn fetch_quota(state: &AppState, headers: &HeaderMap) -> Option<QuotaSnapshot> {
+    let mut request = state
+        .http
+        .get(format!("{}/api/quota", state.config.juiceback_url));
+    if let Some(cookie) = headers.get("cookie").and_then(|value| value.to_str().ok()) {
+        request = request.header("cookie", cookie);
+    }
+    let fetch = async {
+        let response = request.send().await.ok()?;
+        if !response.status().is_success() {
+            return None;
+        }
+        response.json::<QuotaSnapshot>().await.ok()
+    };
+    tokio::time::timeout(Duration::from_secs(3), fetch)
+        .await
+        .ok()
+        .flatten()
 }
 
 #[derive(Clone)]
@@ -1573,6 +1607,34 @@ pub async fn files_page(
         card_action(locale, "report", "nav.report", "report", cx.lp("/report")),
         card_action(locale, "more", "nav.more", "more", String::new()),
     ];
+    let quota_snapshot = if data.offline {
+        None
+    } else {
+        fetch_quota(&state, &headers).await
+    };
+    let quota_limit_hint = data.eff.config.storage_quota_bytes.unwrap_or(0);
+    let quota_snapshot = quota_snapshot.filter(|snap| snap.limit_bytes > 0);
+    let quota_enabled = quota_snapshot.is_some() || quota_limit_hint > 0;
+    let quota_limit = quota_snapshot
+        .as_ref()
+        .map_or(quota_limit_hint, |snap| snap.limit_bytes);
+    let quota_used = quota_snapshot.as_ref().map_or(0, |snap| snap.used_bytes);
+    let quota_remaining = quota_snapshot
+        .as_ref()
+        .map_or(0, |snap| snap.remaining_bytes);
+    let quota_remaining_text = quota_snapshot
+        .as_ref()
+        .map_or_else(|| cx.fmt_size(0), |snap| cx.fmt_size(snap.remaining_bytes));
+    let quota_limit_text = cx.fmt_size(quota_limit);
+    let quota_pct = if quota_limit == 0 {
+        0
+    } else {
+        quota_remaining
+            .saturating_mul(100)
+            .checked_div(quota_limit)
+            .unwrap_or(0)
+            .min(100)
+    };
     let files_html = FilesTpl {
         cx: cx.clone(),
         card_id: "files-card".to_owned(),
@@ -1588,6 +1650,13 @@ pub async fn files_page(
         actions,
         files: rows,
         asset_version: env!("JUICEFRONT_ASSET_VERSION"),
+        quota_enabled,
+        quota_used,
+        quota_limit,
+        quota_remaining,
+        quota_remaining_text,
+        quota_limit_text,
+        quota_pct,
     }
     .render()
     .unwrap_or_default();

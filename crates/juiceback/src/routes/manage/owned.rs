@@ -6,8 +6,8 @@ use utoipa::ToSchema;
 
 use super::files::FileInfoResponse;
 use crate::{
-    db, db::ClientFileRecord, error::AppError, routes::UserId, state::AppState,
-    utils::constant_time_eq,
+    db, db::ClientFileRecord, error::AppError, quota::QuotaSnapshot, routes::UserId,
+    state::AppState, utils::constant_time_eq,
 };
 
 #[derive(Deserialize, ToSchema)]
@@ -103,11 +103,15 @@ pub async fn put_client_files_handler(
         )));
     }
     let key = user_id;
+    let uid_for_notify = key.clone();
     let count = state
         .db_call("import_verified_client_files", move |db| {
             db::import_verified_client_files(db, &key, &payload.files)
         })
         .await?;
+    if count > 0 {
+        crate::quota::notify_quota_updated(&state, &uid_for_notify);
+    }
     Ok(Json(serde_json::json!({ "count": count })))
 }
 
@@ -130,4 +134,25 @@ pub async fn list_client_files_handler(
         })
         .await?;
     Ok(Json(ClientFilesResponse { files }))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/quota",
+    responses(
+        (status = 200, description = "Current storage quota usage for this session. `limit_bytes` and `remaining_bytes` are zero when the server has quota enforcement disabled.", body = QuotaSnapshot),
+    ),
+    tag = "Files",
+)]
+pub async fn quota_handler(
+    State(state): State<Arc<AppState>>,
+    UserId(user_id): UserId,
+) -> Result<(axum::http::HeaderMap, Json<QuotaSnapshot>), AppError> {
+    let snapshot = crate::quota::user_quota_snapshot(&state, &user_id, None).await?;
+    let mut headers = axum::http::HeaderMap::new();
+    headers.insert(
+        axum::http::header::CACHE_CONTROL,
+        axum::http::HeaderValue::from_static("private, no-store"),
+    );
+    Ok((headers, Json(snapshot)))
 }
