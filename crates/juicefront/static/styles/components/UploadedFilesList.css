@@ -272,6 +272,7 @@ html[data-banned] [data-files-empty] {
   gap: 0.5rem;
   align-items: center;
   justify-content: space-between;
+  margin-top: 0.5rem;
 }
 
 .file-card-buttons {
@@ -292,7 +293,6 @@ html[data-banned] [data-files-empty] {
   min-width: 0;
   flex: 1;
   min-height: 40px;
-  margin-top: 0.5rem;
 }
 
 .file-card-ttl-icon {
