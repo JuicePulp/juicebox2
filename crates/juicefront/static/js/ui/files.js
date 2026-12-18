@@ -337,8 +337,8 @@ function makeDeleteBtn(card, el, f, locale, existing) {
       // A 404 means the file was already removed; finish the UI either way.
       if (!res.ok && res.status !== 404) throw new Error("delete failed");
       removeLocalFile(f.id);
-      emitFileDeleted(f.id);
       el.classList.add("exiting");
+      emitFileDeleted(f.id);
       announce(t(locale, "sr.file_deleted"));
       playSound("close");
       setTimeout(() => flipRemove(el, card), 300);
@@ -719,7 +719,8 @@ export function initFilesCard() {
   attachShift(card);
   onFileDeleted((fileId) => {
     const el = grid.querySelector('[data-file-id="' + CSS.escape(fileId) + '"]');
-    if (el) {
+    // A card already exiting is removed by flipRemove once its squish finishes.
+    if (el && !el.classList.contains("exiting")) {
       el.remove();
       updateEmptyState(card);
     }

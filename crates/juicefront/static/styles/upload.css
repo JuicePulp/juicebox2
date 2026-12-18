@@ -1223,14 +1223,13 @@ html[data-banned] .upload-tabs {
     height 0.4s cubic-bezier(0.4, 0, 0.2, 1),
     background-color 0.4s cubic-bezier(0.4, 0, 0.2, 1),
     margin 0.4s cubic-bezier(0.4, 0, 0.2, 1);
-  margin-bottom: 0;
+  margin-bottom: 0.5rem;
 }
 
 .file-action-area.complete .progress-divider {
   height: 2px;
   background-color: var(--juice-700);
   border-radius: 1px;
-  margin-bottom: 0;
 }
 
 .progress-fill {
@@ -1387,7 +1386,6 @@ html[data-banned] .upload-tabs {
   font-family: "General", "Unifont", monospace;
   font-size: 0.75rem;
   cursor: default;
-  margin-top: 0.5rem;
   transition:
     border-radius 0.4s cubic-bezier(0.4, 0, 0.2, 1),
     padding 0.4s cubic-bezier(0.4, 0, 0.2, 1),

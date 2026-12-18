@@ -187,7 +187,8 @@ html[data-banned] [data-files-empty] {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .files-grid .file-card {
+  .files-grid .file-card,
+  .files-grid .file-card.exiting {
     animation: none;
   }
 }
@@ -195,16 +196,18 @@ html[data-banned] [data-files-empty] {
 .file-card.exiting {
   animation: file-card-exit 0.3s cubic-bezier(0.4, 0, 0.2, 1) forwards;
   pointer-events: none;
+  transform-origin: center top;
+  overflow: hidden;
 }
 
 @keyframes file-card-exit {
   from {
     opacity: 1;
-    transform: scale(1);
+    transform: scale(1, 1);
   }
   to {
     opacity: 0;
-    transform: scale(0.92);
+    transform: scale(0.92, 0.05);
   }
 }
 
@@ -289,6 +292,7 @@ html[data-banned] [data-files-empty] {
   min-width: 0;
   flex: 1;
   min-height: 40px;
+  margin-top: 0.5rem;
 }
 
 .file-card-ttl-icon {
