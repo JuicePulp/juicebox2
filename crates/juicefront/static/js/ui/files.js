@@ -12,6 +12,7 @@ import { JuiceboxFileEvents } from "./file-events.js"
 const { onFileDeleted, emitFileDeleted, removeLocalFile } = JuiceboxFileEvents;
 import { JuiceboxI18n } from "../core/i18n.js"
 const { t } = JuiceboxI18n;
+import { modalClose } from "./modal-anim.js"
 
 function loc() {
   return document.documentElement.lang || "en";
@@ -216,9 +217,9 @@ function renameModalHtml(f, locale) {
   const currentId = extractIdFromUrl(f.url, f.id || "");
   return (
     '<div id="rn-' + esc(f.id) + '" class="mdloverlay mdl-target rn-modal" role="dialog" aria-modal="true" aria-labelledby="rn-title-' + esc(f.id) + '">' +
-    '<a href="#!" class="mdl-target__backdrop" aria-label="' + esc(t(locale, "modal.close")) + '"></a>' +
+    '<a href="#!" data-cuelume-close data-cuelume-emphasis="subtle" class="mdl-target__backdrop" aria-label="' + esc(t(locale, "modal.close")) + '"></a>' +
     '<div class="mdlcontent"><div class="mdlheader"><h2 id="rn-title-' + esc(f.id) + '" class="mdltitle">' + esc(t(locale, "files.rename")) + '</h2>' +
-    '<a href="#!" class="mdlclose" aria-label="' + esc(t(locale, "modal.close")) + '">x</a></div>' +
+    '<a href="#!" data-cuelume-close data-cuelume-emphasis="subtle" class="mdlclose" aria-label="' + esc(t(locale, "modal.close")) + '">x</a></div>' +
     '<form class="rn-form" method="POST" action="' + esc(publicFileRename(f.id)) + '"><div class="mdlbody">' +
     '<input type="hidden" name="token" value="' + esc(f.delete_token) + '">' +
     '<div class="form-field"><label class="form-label" for="rn-filename-' + esc(f.id) + '">' + esc(t(locale, "files.filename_label")) + '</label>' +
@@ -227,7 +228,7 @@ function renameModalHtml(f, locale) {
     '<div class="rn-input-group"><span class="rn-input-prefix">/v/</span>' +
     '<input id="rn-input-' + esc(f.id) + '" name="custom_id" class="form-input rn-input" value="' + esc(currentId) + '" maxlength="32" minlength="3" pattern="[-A-Za-z0-9_]+" autocomplete="off" spellcheck="false"></div></div>' +
     '<p class="rn-error" hidden></p></div>' +
-    '<div class="mdlfooter rn-actions"><a href="#!" class="mdlbtn mdlbtn--secondary">' + esc(t(locale, "files.rename_cancel")) + '</a>' +
+    '<div class="mdlfooter rn-actions"><a href="#!" data-cuelume-close data-cuelume-emphasis="subtle" class="mdlbtn mdlbtn--secondary">' + esc(t(locale, "files.rename_cancel")) + '</a>' +
     '<button type="submit" class="mdlbtn mdlbtn--primary">' + esc(t(locale, "files.rename_save")) + '</button></div>' +
     "</form></div></div>"
   );
@@ -375,8 +376,10 @@ function wireRenameModal(card, modal, f, locale) {
     input.closest(".form-field")?.append(errorEl);
   }
   const close = () => {
-    modal.remove();
-    if (location.hash.startsWith("#rn-")) history.replaceState(null, "", location.pathname + location.search);
+    modalClose(modal, () => {
+      modal.remove();
+      if (location.hash.startsWith("#rn-")) history.replaceState(null, "", location.pathname + location.search);
+    });
   };
   modal.querySelector(".mdlbtn--secondary")?.addEventListener("click", (e) => { e.preventDefault(); close(); });
   modal.querySelector(".mdlclose")?.addEventListener("click", (e) => { e.preventDefault(); close(); });
@@ -452,8 +455,7 @@ function wireRenameModal(card, modal, f, locale) {
         const editLink = host.querySelector(".copy-bar-edit");
         if (editLink) editLink.href = "#rn-" + data.id;
       }
-      modal.remove();
-      if (location.hash.startsWith("#rn-")) history.replaceState(null, "", location.pathname + location.search);
+      close();
       announce(t(locale, "files.rename_success"));
       playSound("success", { emphasis: "subtle" });
     } catch {

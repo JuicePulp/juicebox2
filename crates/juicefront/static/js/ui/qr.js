@@ -4,6 +4,7 @@ import { JuiceboxUtil } from "../core/util.js"
 const { announce } = JuiceboxUtil;
 import { JuiceboxSounds } from "./sounds.js"
 const { playSound, playCue } = JuiceboxSounds;
+import { modalClose, modalOpen } from "./modal-anim.js"
 
 // The qrcode module is loaded only when a QR is opened to keep first paint light.
 async function qrFactory() {
@@ -273,20 +274,12 @@ async function copyCurrentUrl(root) {
   announce(currentUrl);
 }
 
-var QR_CLOSE_MS = 200;
-
 export function closeQrModal() {
-  if (!modalEl || modalEl.hidden || modalEl.classList.contains("closing")) return;
+  if (!modalEl || modalEl.hidden) return;
   playCue("close", { emphasis: "subtle" });
-  modalEl.classList.add("closing");
-  const content = modalEl.querySelector(".mdlcontent");
-  if (content) content.classList.add("closing");
-  setTimeout(() => {
-    if (!modalEl || !modalEl.classList.contains("closing")) return;
+  modalClose(modalEl, () => {
     modalEl.hidden = true;
-    modalEl.classList.remove("closing");
-    if (content) content.classList.remove("closing");
-  }, QR_CLOSE_MS);
+  });
   document.body.classList.remove("qr-modal-open");
   releaseFullBrightness();
   if (lastFocused && lastFocused.isConnected) lastFocused.focus();
@@ -320,10 +313,7 @@ export function openQrModal(url, labels) {
   if (closeBtn) closeBtn.setAttribute("aria-label", labels.close || "");
 
   lastFocused = document.activeElement;
-  el.hidden = false;
-  el.classList.remove("closing");
-  const content = el.querySelector(".mdlcontent");
-  if (content) content.classList.remove("closing");
+  modalOpen(el);
   playCue("open", { emphasis: "subtle" });
   document.body.classList.add("qr-modal-open");
   void holdFullBrightness();

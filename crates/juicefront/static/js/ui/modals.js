@@ -4,6 +4,7 @@ import { JuiceboxUploadTweaks } from "../upload/upload-tweaks.js"
 const { setTweakEngineEnabled, tweakEngineEnabled } = JuiceboxUploadTweaks;
 import { JuiceboxUtil } from "../core/util.js"
 const { announce, readCookie, writeCookie } = JuiceboxUtil;
+import { modalClose } from "./modal-anim.js"
 
 var closeCurrentModal = null;
 
@@ -243,22 +244,14 @@ var closeCurrentModal = null;
 
   // The :target modal disappears the instant the hash changes, so play the
   // closing animation first and only then drop the hash.
-  var MODAL_CLOSE_MS = 200;
-
   function closeModal(overlay) {
     if (!overlay) {
       location.hash = "#!";
       return;
     }
-    if (overlay.classList.contains("closing")) return;
-    overlay.classList.add("closing");
-    var content = overlay.querySelector(".mdlcontent");
-    if (content) content.classList.add("closing");
-    setTimeout(function () {
+    modalClose(overlay, function () {
       if (overlay.matches(":target")) location.hash = "#!";
-      overlay.classList.remove("closing");
-      if (content) content.classList.remove("closing");
-    }, MODAL_CLOSE_MS);
+    });
   }
 
   // Shared with other modules so every close path keeps the animation.
