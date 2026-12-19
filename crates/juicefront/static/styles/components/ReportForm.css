@@ -107,6 +107,17 @@
   cursor: not-allowed;
 }
 
+.form-range {
+  width: 100%;
+  accent-color: var(--orange-500);
+  cursor: pointer;
+}
+
+.form-range:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .form-textarea {
   width: 100%;
   padding: 0.75rem;

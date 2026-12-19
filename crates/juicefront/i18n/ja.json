@@ -173,6 +173,7 @@
   "settings.sound": "サウンド",
   "settings.sound_desc": "操作音とフィードバック音",
   "settings.sound_theme": "サウンドテーマ",
+  "settings.sound_volume": "音量",
   "settings.haptics": "バイブレーション",
   "settings.haptics_desc": "タップやアップロード時に振動",
   "settings.motion": "モーション軽減",

@@ -5,7 +5,7 @@ const { mergeMaxFileSizeMaps, readMaxFileSizeMap } = JuiceboxUploadConfig;
 import { JuiceboxPresence } from "./presence.js"
 const { clearHostGlow, shouldGlowHost } = JuiceboxPresence;
 import { JuiceboxSounds } from "./sounds.js"
-const { setSoundEnabled, soundTheme, setSoundTheme } = JuiceboxSounds;
+const { setSoundEnabled, soundTheme, setSoundTheme, soundVolume, previewVolume } = JuiceboxSounds;
 import { JuiceboxHaptics } from "./haptics.js"
 const { hapticsEnabled, setHapticsEnabled } = JuiceboxHaptics;
 import { JuiceboxDither } from "../upload/dither.js"
@@ -271,19 +271,33 @@ export function enhanceHostSelector(locale) {
     syncPwState();
   }
   const soundToggle = document.querySelector("[data-sound-toggle]");
+  const soundThemeSelect = document.querySelector("[data-sound-theme-select]");
+  const soundVolumeInput = document.querySelector("[data-sound-volume]");
+  const syncSoundControls = () => {
+    const on = soundToggle ? soundToggle.checked : readSoundEnabled();
+    if (soundThemeSelect) soundThemeSelect.disabled = !on;
+    if (soundVolumeInput) soundVolumeInput.disabled = !on;
+  };
   if (soundToggle) {
     soundToggle.checked = readSoundEnabled();
     soundToggle.addEventListener("change", () => {
       setSoundEnabled(soundToggle.checked);
+      syncSoundControls();
     });
   }
-  const soundThemeSelect = document.querySelector("[data-sound-theme-select]");
   if (soundThemeSelect) {
     soundThemeSelect.value = soundTheme();
     soundThemeSelect.addEventListener("change", () => {
       setSoundTheme(soundThemeSelect.value);
     });
   }
+  if (soundVolumeInput) {
+    soundVolumeInput.value = String(Math.round(soundVolume() * 100));
+    soundVolumeInput.addEventListener("input", () => {
+      previewVolume(Number(soundVolumeInput.value) / 100);
+    });
+  }
+  syncSoundControls();
   const hapticsToggle = document.querySelector("[data-haptics-toggle]");
   if (hapticsToggle) {
     hapticsToggle.checked = hapticsEnabled();

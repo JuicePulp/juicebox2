@@ -167,6 +167,7 @@
   "settings.sound": "Sons",
   "settings.sound_desc": "Sons d'interface et signaux sonores",
   "settings.sound_theme": "Thème sonore",
+  "settings.sound_volume": "Volume",
   "settings.haptics": "Vibration",
   "settings.haptics_desc": "Vibrer aux pressions et aux envois",
   "settings.motion": "Réduire les animations",
