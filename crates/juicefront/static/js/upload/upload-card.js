@@ -48,6 +48,8 @@ var resumeTargetId = "";
 /** Copies the share URL, ignoring rejection because the Clipboard API can reject without a user gesture. */
 function autoCopyUrl(url, copyBar) {
   if (!url || !navigator.clipboard) return;
+  // A hidden tab must not write the clipboard behind the user's back.
+  if (typeof document !== "undefined" && document.hidden) return;
   navigator.clipboard.writeText(url).then(
     function () {
       if (copyBar && copyBar.classList.contains("copy-bar") && copyBar.isConnected) {
@@ -1308,7 +1310,13 @@ export function initUploadCard() {
     if (uploaded) {
       // base64url payload from the server-side upload redirect; strip it from the URL after use.
       var json = JSON.parse(atob(uploaded.replace(/-/g, "+").replace(/_/g, "/")));
-      addUploadedItem(sanitizeUploaded(json));
+      var data = sanitizeUploaded(json);
+      // The server may have rendered the same item already; adding it again
+      // would show two rows (and two copy bars) for one file.
+      var rendered = data.id && listContentRef
+        ? listContentRef.querySelector('[data-server-rendered][data-file-id="' + CSS.escape(data.id) + '"]')
+        : null;
+      if (!rendered) addUploadedItem(data);
       history.replaceState(null, "", location.pathname);
     }
   } catch {}
