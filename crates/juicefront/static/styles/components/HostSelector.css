@@ -39,8 +39,10 @@
   }
   .hostsel__group-title {
     margin: 0.5rem 0 0.15rem;
+    font-family: "Secondary", "Unifont", monospace;
     font-size: 0.75rem;
     font-weight: 600;
+    line-height: 1.2;
     color: var(--juice-400);
   }
   .hostsel-table {
@@ -75,9 +77,10 @@
   }
   .hostsel-dot {
     display: block;
-    width: 0.55rem;
-    height: 0.55rem;
-    border-radius: 50%;
+    width: 0.2rem;
+    height: 1.1rem;
+    margin-inline: auto;
+    border-radius: 999px;
     background-color: var(--juice-600);
   }
   .hostsel-dot[data-state="checking"] {
@@ -124,6 +127,41 @@
   }
   .hostsel-cell--caps {
     width: 45%;
+  }
+  .hostsel-caps {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .hostsel-caps .hostsel-badges {
+    flex: 1;
+    min-width: 0;
+  }
+  .hostsel-meter {
+    display: block;
+    flex-shrink: 0;
+    width: 3.75rem;
+    height: 0.35rem;
+    border-radius: 999px;
+    background-color: var(--juice-700);
+    overflow: hidden;
+  }
+  .hostsel-meter[hidden] {
+    display: none;
+  }
+  .hostsel-meter__fill {
+    display: block;
+    width: 0;
+    height: 100%;
+    border-radius: inherit;
+    background-color: var(--green-500);
+    transition: width 0.3s ease;
+  }
+  .hostsel-meter[data-level="warn"] .hostsel-meter__fill {
+    background-color: var(--orange-500);
+  }
+  .hostsel-meter[data-level="full"] .hostsel-meter__fill {
+    background-color: var(--red-500);
   }
   .hostsel-chips {
     flex: 1;
