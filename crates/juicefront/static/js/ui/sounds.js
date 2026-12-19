@@ -108,6 +108,7 @@ try {
     bind();
   }
 } catch {}
+
 applyEnabled(storedEnabled());
 applyTheme(storedTheme());
 applyVolume(storedVolume());

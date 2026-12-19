@@ -175,7 +175,10 @@ export function initHostSelector() {
     if (fill)
       fill.style.width = `${usedPct}%`;
     meter.hidden = false;
-    meter.setAttribute("data-level", freeRatio <= 0.1 ? "full" : freeRatio <= 0.3 ? "warn" : "ok");
+    const level = freeRatio <= 0.1 ? "full" : freeRatio <= 0.3 ? "warn" : "ok";
+    if (level === "full" && meter.getAttribute("data-level") !== "full")
+      playSound("warning", { emphasis: "subtle" });
+    meter.setAttribute("data-level", level);
     meter.setAttribute("aria-valuenow", String(usedPct));
     const text = `${formatSize(free)} ${str(root, "free", "free")} / ${formatSize(total)}`;
     meter.setAttribute("aria-valuetext", text);
@@ -280,6 +283,7 @@ async function pingOnce(s) {
       s.state = "offline";
       s.latencyMs = null;
       s.cfg = null;
+      playSound("warning", { emphasis: "subtle" });
     } else {
       s.cfg = cfg;
       s.state = "online";

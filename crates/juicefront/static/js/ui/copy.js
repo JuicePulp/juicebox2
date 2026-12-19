@@ -223,6 +223,8 @@ export function makeCopyBar(url, strings) {
         setTimeout(function () {
           btn.classList.remove("copy-bar--copied");
         }, 2000);
+      }, function () {
+        playSound("warning", { emphasis: "subtle" });
       });
     } catch {}
   });
