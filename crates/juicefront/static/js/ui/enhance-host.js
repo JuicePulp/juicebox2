@@ -5,7 +5,7 @@ const { mergeMaxFileSizeMaps, readMaxFileSizeMap } = JuiceboxUploadConfig;
 import { JuiceboxPresence } from "./presence.js"
 const { clearHostGlow, shouldGlowHost } = JuiceboxPresence;
 import { JuiceboxSounds } from "./sounds.js"
-const { setSoundEnabled } = JuiceboxSounds;
+const { setSoundEnabled, soundTheme, setSoundTheme } = JuiceboxSounds;
 import { JuiceboxHaptics } from "./haptics.js"
 const { hapticsEnabled, setHapticsEnabled } = JuiceboxHaptics;
 import { JuiceboxDither } from "../upload/dither.js"
@@ -224,17 +224,6 @@ export function enhanceHostSelector(locale) {
       localStorage.setItem("juicebox_quick_link", quickLinkToggle.checked ? "true" : "false");
     });
   }
-  const safeUploadToggle = document.querySelector("[data-safe-upload-toggle]");
-  if (safeUploadToggle) {
-    try {
-      safeUploadToggle.checked = localStorage.getItem("juicebox_safe_upload") === "true";
-    } catch {}
-    safeUploadToggle.addEventListener("change", () => {
-      try {
-        localStorage.setItem("juicebox_safe_upload", safeUploadToggle.checked ? "true" : "false");
-      } catch {}
-    });
-  }
   const pwInput = document.querySelector("[data-upload-password]");
   const pwHint = document.querySelector("[data-upload-password-hint]");
   var syncPwState = null;
@@ -286,6 +275,13 @@ export function enhanceHostSelector(locale) {
     soundToggle.checked = readSoundEnabled();
     soundToggle.addEventListener("change", () => {
       setSoundEnabled(soundToggle.checked);
+    });
+  }
+  const soundThemeSelect = document.querySelector("[data-sound-theme-select]");
+  if (soundThemeSelect) {
+    soundThemeSelect.value = soundTheme();
+    soundThemeSelect.addEventListener("change", () => {
+      setSoundTheme(soundThemeSelect.value);
     });
   }
   const hapticsToggle = document.querySelector("[data-haptics-toggle]");

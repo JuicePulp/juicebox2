@@ -1,6 +1,7 @@
-import { bind, play, setEnabled } from "../vendor/cuelume/index.js";
+import { bind, play, setEnabled, setTheme, themes } from "../vendor/cuelume/index.js";
 
 var STORE_KEY = "juicebox_sound";
+var THEME_KEY = "juicebox_sound_theme";
 var lastBurst = Object.create(null);
 // same sound within 600ms is dropped so bursts do not stack
 var BURST_GAP_MS = 600;
@@ -26,6 +27,23 @@ function applyEnabled(on) {
   } catch {}
   try {
     document.documentElement.toggleAttribute("data-sound-off", !on);
+  } catch {}
+}
+
+function storedTheme() {
+  try {
+    var raw = localStorage.getItem(THEME_KEY);
+    if (raw && themes.includes(raw)) return raw;
+  } catch {}
+  return "default";
+}
+
+function applyTheme(name) {
+  try {
+    setTheme(name);
+  } catch {}
+  try {
+    localStorage.setItem(THEME_KEY, name);
   } catch {}
 }
 
@@ -68,6 +86,7 @@ try {
   }
 } catch {}
 applyEnabled(storedEnabled());
+applyTheme(storedTheme());
 
 export function playSound(name, opts) {
   sound(name, opts);
@@ -76,6 +95,15 @@ export function playSound(name, opts) {
 export function setSoundEnabled(on) {
   applyEnabled(!!on);
   if (on) sound("toggle");
+}
+
+export function soundTheme() {
+  return storedTheme();
+}
+
+export function setSoundTheme(name) {
+  applyTheme(name);
+  sound("toggle");
 }
 
 window.JuiceSounds = {
@@ -89,4 +117,6 @@ export class JuiceboxSounds {
   static soundEnabled = soundEnabled;
   static playSound = playSound;
   static setSoundEnabled = setSoundEnabled;
+  static soundTheme = soundTheme;
+  static setSoundTheme = setSoundTheme;
 }
