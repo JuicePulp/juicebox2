@@ -636,6 +636,12 @@ function applyQuota(card, snap) {
   const limEl = el.querySelector("[data-quota-limit-text]");
   if (limEl) limEl.textContent = formatSize(limit);
   const pct = Math.max(0, Math.min(100, (remaining / limit) * 100));
+  const previousPct = Number(el.getAttribute("data-quota-pct"));
+  el.setAttribute("data-quota-pct", pct.toFixed(1));
+  // Below a tenth of the quota is "done, but needs a look"; warn only when
+  // an update actually crosses into that zone.
+  if (Number.isFinite(previousPct) && previousPct >= 10 && pct < 10)
+    playSound("warning", { emphasis: "subtle" });
   const fill = el.querySelector("[data-quota-fill]");
   if (fill) fill.style.width = pct.toFixed(1) + "%";
   const bar = el.querySelector("[data-quota-bar]");
