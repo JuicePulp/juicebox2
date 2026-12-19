@@ -214,19 +214,23 @@ export function makeCopyBar(url, strings) {
   var urlEl = btn.querySelector(".copy-bar__url");
   if (urlEl) urlEl.textContent = url;
   btn.addEventListener("click", function () {
+    // Feedback is immediate and does not await the clipboard: the promise can
+    // stay pending (permission prompts) or reject on insecure origins.
+    btn.classList.add("copy-bar--copied");
+    announce(strings.announceMsg || "Link copied to clipboard");
+    playSound("success", { emphasis: "subtle" });
+    setTimeout(function () {
+      btn.classList.remove("copy-bar--copied");
+    }, 2000);
+    var currentUrl = (urlEl && urlEl.textContent.trim()) || url;
+    var warn = function () {
+      playSound("warning", { emphasis: "subtle" });
+    };
     try {
-      var currentUrl = (urlEl && urlEl.textContent.trim()) || url;
-      navigator.clipboard.writeText(currentUrl).then(function () {
-        btn.classList.add("copy-bar--copied");
-        announce(strings.announceMsg || "Link copied to clipboard");
-        playSound("success", { emphasis: "subtle" });
-        setTimeout(function () {
-          btn.classList.remove("copy-bar--copied");
-        }, 2000);
-      }, function () {
-        playSound("warning", { emphasis: "subtle" });
-      });
-    } catch {}
+      navigator.clipboard.writeText(currentUrl).then(null, warn);
+    } catch {
+      warn();
+    }
   });
   return btn;
 }

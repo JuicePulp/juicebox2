@@ -250,15 +250,21 @@ function makeCopyBar(url, locale) {
   urlEl.textContent = url;
   wrap.append(copied, urlEl);
   btn.append(wrap);
-  btn.addEventListener("click", async () => {
-    try {
-      await navigator.clipboard.writeText(urlEl.textContent.trim() || url);
-    } catch {}
-    // Confirmation is unconditional: an insecure origin or denied permission still shows "copied".
+  btn.addEventListener("click", () => {
+    // Confirmation is unconditional and never waits on the clipboard, which can
+    // hang on a permission prompt: an insecure origin or denied permission
+    // still shows "copied", but warns instead of the success cue.
+    const currentUrl = urlEl.textContent.trim() || url;
     btn.classList.add("copy-bar--copied");
     setTimeout(() => btn.classList.remove("copy-bar--copied"), 2000);
     announce(t(locale, "upload.copy_bar_announce"));
     playSound("success", { emphasis: "subtle" });
+    const warn = () => playSound("warning", { emphasis: "subtle" });
+    try {
+      navigator.clipboard.writeText(currentUrl).then(null, warn);
+    } catch {
+      warn();
+    }
   });
   return btn;
 }
