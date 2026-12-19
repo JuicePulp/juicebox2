@@ -1226,6 +1226,29 @@ html[data-banned] .upload-tabs {
   margin-bottom: 0.5rem;
 }
 
+.progress-divider::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background-image: linear-gradient(
+    90deg,
+    transparent calc(25% - 1px),
+    rgba(255, 255, 255, 0.25) calc(25% - 1px),
+    rgba(255, 255, 255, 0.25) 25%,
+    transparent 25%,
+    transparent calc(50% - 1px),
+    rgba(255, 255, 255, 0.25) calc(50% - 1px),
+    rgba(255, 255, 255, 0.25) 50%,
+    transparent 50%,
+    transparent calc(75% - 1px),
+    rgba(255, 255, 255, 0.25) calc(75% - 1px),
+    rgba(255, 255, 255, 0.25) 75%,
+    transparent 75%
+  );
+}
+
 .file-action-area.complete .progress-divider {
   height: 2px;
   background-color: var(--juice-700);
@@ -1236,9 +1259,10 @@ html[data-banned] .upload-tabs {
   height: 100%;
   background-color: var(--orange-500);
   width: var(--progress, 0%);
-  transition:
-    width 0.3s ease-out,
-    opacity 0.2s ease-out;
+  /* No width transition: frequent progress updates would restart it every
+     time and the bar would trail behind the real progress instead of
+     catching up. */
+  transition: opacity 0.2s ease-out;
   border-radius: 3px;
   opacity: 1;
 }
@@ -1628,7 +1652,7 @@ html[data-banned] .upload-tabs {
   }
 
   .progress-fill {
-    transition: width 0.1s ease-out;
+    transition: none;
   }
 
   .progress-fill.finalizing {
