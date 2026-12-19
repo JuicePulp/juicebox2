@@ -97,8 +97,55 @@ fn parse_item(trimmed: &str) -> Option<&str> {
 
 // Escape before inserting tags so document text cannot inject markup.
 fn inline(text: &str) -> String {
-    let escaped = juiceutils::text::escape_html(text);
-    apply_markup(&escaped, "**", "strong", "em")
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(pos) = rest.find(['`', '[']) {
+        out.push_str(&apply_markup(&juiceutils::text::escape_html(&rest[..pos]), "**", "strong", "em"));
+        let tail = &rest[pos..];
+        if let Some((html, consumed)) = parse_code_span(tail).or_else(|| parse_link(tail)) {
+            out.push_str(&html);
+            rest = &tail[consumed..];
+        } else {
+            let ch = tail.chars().next().unwrap_or_default();
+            out.push_str(&juiceutils::text::escape_html(&ch.to_string()));
+            rest = &tail[ch.len_utf8()..];
+        }
+    }
+    out.push_str(&apply_markup(&juiceutils::text::escape_html(rest), "**", "strong", "em"));
+    out
+}
+
+fn parse_code_span(text: &str) -> Option<(String, usize)> {
+    let rest = text.strip_prefix('`')?;
+    let end = rest.find('`')?;
+    let html = format!("<code>{}</code>", juiceutils::text::escape_html(&rest[..end]));
+    Some((html, end + 2))
+}
+
+fn parse_link(text: &str) -> Option<(String, usize)> {
+    let rest = text.strip_prefix('[')?;
+    let label_end = rest.find("](")?;
+    let after_label = &rest[label_end + 2..];
+    let url_end = after_label.find(')')?;
+    let url = &after_label[..url_end];
+    if url.is_empty() || url.chars().any(|ch| ch.is_whitespace() || ch.is_control()) {
+        return None;
+    }
+    let external = url.starts_with("http://") || url.starts_with("https://");
+    let allowed = external
+        || url.starts_with("mailto:")
+        || (url.starts_with('/') && !url.starts_with("//"));
+    if !allowed {
+        return None;
+    }
+    let mut html = format!("<a href=\"{}\"", juiceutils::text::escape_html(url));
+    if external {
+        html.push_str(" target=\"_blank\" rel=\"noopener noreferrer\"");
+    }
+    html.push('>');
+    html.push_str(&inline(&rest[..label_end]));
+    html.push_str("</a>");
+    Some((html, 1 + label_end + 2 + url_end + 1))
 }
 
 fn apply_markup(text: &str, token: &str, strong: &str, em: &str) -> String {
@@ -133,5 +180,25 @@ mod tests {
         assert!(html.contains("<ul>"));
         assert!(html.contains("<li><strong>two</strong></li>"));
         assert!(html.contains("<p>plain <em>em</em> text</p>"));
+    }
+
+    #[test]
+    fn renders_inline_code_and_safe_links() {
+        let html = render_txt_to_html(
+            "Use `/api/quota`, contact [legal@juicey.dev](mailto:legal@juicey.dev), or visit [docs](https://example.com/a?b=1&c=2).",
+        );
+        assert!(html.contains("<code>/api/quota</code>"));
+        assert!(html.contains("<a href=\"mailto:legal@juicey.dev\">legal@juicey.dev</a>"));
+        assert!(html.contains(
+            "<a href=\"https://example.com/a?b=1&amp;c=2\" target=\"_blank\" rel=\"noopener noreferrer\">docs</a>"
+        ));
+    }
+
+    #[test]
+    fn rejects_unsafe_links_as_plain_text() {
+        let html = render_txt_to_html("[click](javascript:alert(1))");
+        assert!(!html.contains("<a "));
+        assert!(html.contains("&lt;") || html.contains("click"));
+        assert!(html.contains("[click](javascript:alert(1))") || html.contains("click"));
     }
 }

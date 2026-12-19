@@ -125,6 +125,85 @@ async fn custom_target_does_not_forward_internal_headers() {
 }
 
 #[tokio::test]
+async fn gui_official_host_node_receives_internal_headers() {
+    let state = test_state();
+    {
+        let conn = state.db.get().unwrap();
+        crate::db::init_db(&conn).unwrap();
+    }
+    let id = state
+        .db_call("create_host_node", |db| {
+            crate::db::create_host_node(
+                db,
+                "Zeffy",
+                "https://1.1.1.1:8443",
+                "United States",
+                "storage",
+                true,
+                true,
+            )
+        })
+        .await
+        .unwrap()
+        .id;
+    state.refresh_trusted_host_nodes().await.unwrap();
+
+    let target = resolve_juicehost_target(&state, Some("https://1.1.1.1:8443"))
+        .await
+        .unwrap();
+    assert_eq!(target.headers["x-juicehost-api-key"], "my_api_key");
+
+    state
+        .db_call("update_host_node", move |db| {
+            crate::db::update_host_node(
+                db,
+                id,
+                "Zeffy",
+                "https://1.1.1.1:8443",
+                "United States",
+                "storage",
+                true,
+                false,
+            )
+        })
+        .await
+        .unwrap();
+    state.refresh_trusted_host_nodes().await.unwrap();
+    let target = resolve_juicehost_target(&state, Some("https://1.1.1.1:8443"))
+        .await
+        .unwrap();
+    assert!(target.headers.is_empty());
+
+    // A per-node key works for community nodes too.
+    state
+        .db_call("update_host_node", move |db| {
+            crate::db::update_host_node(
+                db,
+                id,
+                "Zeffy",
+                "https://1.1.1.1:8443",
+                "United States",
+                "storage",
+                false,
+                true,
+            )
+        })
+        .await
+        .unwrap();
+    state
+        .db_call("set_host_node_api_key", move |db| {
+            crate::db::set_host_node_api_key(db, id, "jbk_remote_key")
+        })
+        .await
+        .unwrap();
+    state.refresh_trusted_host_nodes().await.unwrap();
+    let target = resolve_juicehost_target(&state, Some("https://1.1.1.1:8443"))
+        .await
+        .unwrap();
+    assert_eq!(target.headers["x-juicehost-api-key"], "jbk_remote_key");
+}
+
+#[tokio::test]
 async fn configured_target_preserves_internal_headers_and_url() {
     let target = resolve_juicehost_target(&test_state(), None).await.unwrap();
     assert_eq!(target.base_url, "http://127.0.0.1:6402");

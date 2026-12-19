@@ -5,7 +5,7 @@ const { tweakEngineEnabled } = JuiceboxUploadTweaks;
 import { JuiceboxApi } from "../core/api.js"
 const { publicFileInfo } = JuiceboxApi;
 import { JuiceboxUploadErrors } from "./upload-errors.js"
-const { parseServerError, classifyFailure, E } = JuiceboxUploadErrors;
+const { parseServerError, classifyFailure, isTerminalUploadStatus, E } = JuiceboxUploadErrors;
 import { JuiceboxCommon } from "./common.js"
 const { LiveProgress, uploadFailure, gzipBlob } = JuiceboxCommon;
 import { JuiceboxHttp } from "./http.js"
@@ -283,9 +283,15 @@ function startDirectParallelUpload(item, file, controls) {
               slowSuccesses++;
             return;
           }
-          throw new Error(`part ${index} failed: ${st.status}`);
+          const partError = new Error(`part ${index} failed: ${st.status}`);
+          partError.status = st.status;
+          if (isTerminalUploadStatus(st.status))
+            partError.nonRetryable = true;
+          throw partError;
         } catch (err) {
           if (runState.cancelled)
+            throw err;
+          if (err?.nonRetryable)
             throw err;
           if (err?.code === "PART_TIMEOUT") {
             slowMode = true;
@@ -486,8 +492,9 @@ function startDirectParallelUpload(item, file, controls) {
       progress: 100
     });
   })().catch((err) => {
-    const failure = uploadFailure("direct-parallel", item, err);
-    if (!runState.cancelled && uploadedBytes === 0 && fallbackToTus(item, file, controls))
+    const failure = uploadFailure("direct-parallel", item, err, { status: err?.status });
+    if (!runState.cancelled && uploadedBytes === 0 && !err?.nonRetryable &&
+        fallbackToTus(item, file, controls, { status: err?.status, nonRetryable: err?.nonRetryable }))
       return;
     update({
       id: item.id,

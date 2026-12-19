@@ -1,7 +1,8 @@
 //! Region registry and node health. The router stores no file data.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap, HashSet},
+    path::Path,
     sync::{Arc, RwLock},
     time::{Duration, Instant},
 };
@@ -91,10 +92,11 @@ impl NodeCapacity {
     }
 }
 
-#[derive(Debug)]
 pub struct Node {
     pub region: String,
     pub url: String,
+    /// Per-node outbound API key; `None` falls back to the router's global key.
+    api_key: RwLock<Option<String>>,
     health: RwLock<NodeHealth>,
     checked_at: RwLock<Option<Instant>>,
     capacity: RwLock<Option<NodeCapacity>>,
@@ -102,15 +104,53 @@ pub struct Node {
 }
 
 impl Node {
-    fn new(region: String, url: String) -> Self {
+    fn new(region: String, url: String, api_key: Option<String>) -> Self {
         Self {
             region,
             url: url.trim_end_matches('/').to_string(),
+            api_key: RwLock::new(api_key.filter(|key| !key.is_empty())),
             health: RwLock::new(NodeHealth::default()),
             checked_at: RwLock::new(None),
             capacity: RwLock::new(None),
             capacity_at: RwLock::new(None),
         }
+    }
+
+    fn api_key(&self) -> Option<String> {
+        self.api_key
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Updates the per-node key and resets cached health when it changes so
+    /// the next probe authenticates with the new key.
+    fn set_api_key(&self, api_key: Option<String>) -> bool {
+        let api_key = api_key.filter(|key| !key.is_empty());
+        let changed = {
+            let mut guard = self
+                .api_key
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if *guard == api_key {
+                false
+            } else {
+                *guard = api_key;
+                true
+            }
+        };
+        if changed {
+            *self
+                .health
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = NodeHealth::default();
+            *self
+                .checked_at
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+            self.clear_capacity();
+        }
+        changed
     }
 
     #[must_use]
@@ -199,25 +239,28 @@ impl Node {
     }
 }
 
-#[derive(Debug)]
 pub struct Registry {
-    pub nodes: Vec<Node>,
+    pub nodes: Vec<Arc<Node>>,
 }
 
 impl Registry {
     #[must_use]
     pub fn new(config: &Config) -> Self {
-        let mut nodes: Vec<Node> = config
+        let mut nodes: Vec<Arc<Node>> = config
             .regions
             .public_juicehosts
             .iter()
-            .map(|(region, url)| Node::new(region.clone(), url.clone()))
+            .map(|(region, url)| Arc::new(Node::new(region.clone(), url.clone(), None)))
             .collect();
         nodes.sort_by(|a, b| a.region.cmp(&b.region));
 
         let home = config.router.home_url.trim_end_matches('/');
         if !home.is_empty() && !nodes.iter().any(|node| node.url == home) {
-            nodes.push(Node::new(HOME_REGION.to_string(), home.to_string()));
+            nodes.push(Arc::new(Node::new(
+                HOME_REGION.to_string(),
+                home.to_string(),
+                None,
+            )));
         }
         Self { nodes }
     }
@@ -238,6 +281,7 @@ impl Registry {
                 let health = node.health();
                 (health.state.rank(), health.latency_ms.unwrap_or(u64::MAX))
             })
+            .map(Arc::as_ref)
     }
 
     fn best_overall(&self, size_bytes: Option<u64>, ttl_hours: Option<f64>) -> Option<&Node> {
@@ -252,6 +296,7 @@ impl Registry {
                 let health = node.health();
                 (health.state.rank(), health.latency_ms.unwrap_or(u64::MAX))
             })
+            .map(Arc::as_ref)
     }
 
     /// Capacity-aware selection. When `size_bytes` is known, nodes without a
@@ -370,14 +415,62 @@ pub struct RouteDecision {
     pub expires_at: Option<i64>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct DbHostNode {
+    url: String,
+    region: String,
+    api_key: String,
+}
+
+/// Reads enabled storage host nodes from the central juiceback database.
+fn load_db_host_nodes(path: &Path) -> Result<Vec<DbHostNode>, String> {
+    let flags =
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    let conn = rusqlite::Connection::open_with_flags(path, flags)
+        .map_err(|error| format!("cannot open host node database {}: {error}", path.display()))?;
+    let _ = conn.busy_timeout(Duration::from_millis(500));
+    let mut stmt = conn
+        .prepare(
+            "SELECT url, region, api_key FROM host_nodes \
+             WHERE enabled = 1 AND kind = 'storage' \
+             ORDER BY official DESC, id",
+        )
+        .map_err(|error| format!("cannot read host_nodes: {error}"))?;
+    let rows = stmt
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        })
+        .map_err(|error| format!("cannot query host_nodes: {error}"))?;
+    let mut nodes = Vec::new();
+    for row in rows {
+        let (url, region, api_key) =
+            row.map_err(|error| format!("invalid host_nodes row: {error}"))?;
+        let url = url.trim().trim_end_matches('/').to_string();
+        if url.is_empty() || !is_http_url(&url) {
+            continue;
+        }
+        nodes.push(DbHostNode {
+            url,
+            region,
+            api_key: api_key.trim().to_string(),
+        });
+    }
+    Ok(nodes)
+}
+
 /// `stream_client` has no overall timeout so proxied transfers are not cut off.
 pub struct AppState {
     pub config: Config,
-    pub registry: Registry,
+    pub registry: RwLock<Registry>,
     pub client: reqwest::Client,
     pub stream_client: reqwest::Client,
     pub cache: DashMap<String, (Instant, ResolveRecord)>,
     pub api_key: String,
+    last_sync_error: RwLock<Option<String>>,
 }
 
 impl AppState {
@@ -402,12 +495,150 @@ impl AppState {
         }
         Arc::new(Self {
             config,
-            registry,
+            registry: RwLock::new(registry),
             client,
             stream_client,
             cache: DashMap::new(),
             api_key,
+            last_sync_error: RwLock::new(None),
         })
+    }
+
+    /// Snapshot of current nodes, used by the probe loop without holding the
+    /// registry lock across network awaits.
+    #[must_use]
+    pub fn node_snapshot(&self) -> Vec<Arc<Node>> {
+        self.registry
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .nodes
+            .clone()
+    }
+
+    /// Reloads enabled storage nodes (and their per-node API keys) from the
+    /// configured central database. Unchanged nodes keep their cached health;
+    /// changed keys or regions reset it. On a read error the existing registry
+    /// is left untouched.
+    ///
+    /// # Errors
+    ///
+    /// Returns the database error after logging it once per distinct failure.
+    pub async fn sync_host_nodes(self: &Arc<Self>) -> Result<(), String> {
+        let Some(path) = self
+            .config
+            .router
+            .database_path
+            .as_deref()
+            .map(str::trim)
+            .filter(|path| !path.is_empty())
+            .map(std::path::PathBuf::from)
+        else {
+            return Ok(());
+        };
+        let loaded = tokio::task::spawn_blocking(move || load_db_host_nodes(&path))
+            .await
+            .map_err(|error| format!("host node sync task failed: {error}"))?;
+        match loaded {
+            Ok(rows) => {
+                self.apply_host_nodes(rows);
+                let had_error = self
+                    .last_sync_error
+                    .write()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .take()
+                    .is_some();
+                if had_error {
+                    tracing::info!("host node database sync recovered");
+                }
+                Ok(())
+            }
+            Err(error) => {
+                let mut last = self
+                    .last_sync_error
+                    .write()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                if last.as_deref() != Some(error.as_str()) {
+                    tracing::warn!("host node database sync failed: {error}");
+                    *last = Some(error.clone());
+                }
+                Err(error)
+            }
+        }
+    }
+
+    fn apply_host_nodes(&self, rows: Vec<DbHostNode>) {
+        let config = &self.config;
+        let home = config.router.home_url.trim_end_matches('/');
+        let aliases: HashMap<String, String> = config
+            .regions
+            .aliases
+            .iter()
+            .map(|(label, region)| (label.trim().to_ascii_lowercase(), region.trim().to_string()))
+            .filter(|(_, region)| !region.is_empty())
+            .collect();
+        let db_keys: HashMap<String, String> = rows
+            .iter()
+            .filter(|row| !row.api_key.is_empty())
+            .map(|row| (row.url.clone(), row.api_key.clone()))
+            .collect();
+
+        let mut guard = self
+            .registry
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut previous: HashMap<String, Arc<Node>> = guard
+            .nodes
+            .drain(..)
+            .map(|node| (node.url.clone(), node))
+            .collect();
+        let mut nodes = Vec::new();
+        let mut seen = HashSet::new();
+
+        let mut add_node = |region: String, url: String, api_key: Option<String>| {
+            let url = url.trim().trim_end_matches('/').to_string();
+            if url.is_empty() || !seen.insert(url.clone()) {
+                return;
+            }
+            let node = previous
+                .remove(&url)
+                .filter(|node| node.region == region)
+                .unwrap_or_else(|| Arc::new(Node::new(region, url, api_key.clone())));
+            node.set_api_key(api_key);
+            nodes.push(node);
+        };
+
+        let mut static_nodes: Vec<(&String, &String)> =
+            config.regions.public_juicehosts.iter().collect();
+        static_nodes.sort_by(|a, b| a.0.cmp(b.0));
+        for (region, url) in static_nodes {
+            let url = url.trim_end_matches('/').to_string();
+            add_node(region.clone(), url.clone(), db_keys.get(&url).cloned());
+        }
+        if !home.is_empty() {
+            add_node(
+                HOME_REGION.to_string(),
+                home.to_string(),
+                db_keys.get(home).cloned(),
+            );
+        }
+
+        for row in rows {
+            if row.url == home {
+                continue;
+            }
+            let label = row.region.trim().to_ascii_lowercase();
+            let region = aliases.get(&label).cloned().unwrap_or_else(|| {
+                if label.is_empty() {
+                    "community".to_string()
+                } else {
+                    label
+                }
+            });
+            let key = (!row.api_key.is_empty()).then_some(row.api_key);
+            add_node(region, row.url, key);
+        }
+
+        guard.nodes = nodes;
     }
 
     /// Probes a known-missing file; a 404 means the host is healthy.
@@ -416,9 +647,13 @@ impl AppState {
         let started = Instant::now();
         let timeout = Duration::from_millis(self.config.router.probe_timeout_ms.max(100));
         let mut request = self.client.get(url).timeout(timeout);
-        if !self.api_key.is_empty() {
+        let api_key = node
+            .api_key()
+            .filter(|key| !key.is_empty())
+            .unwrap_or_else(|| self.api_key.clone());
+        if !api_key.is_empty() {
             request = request
-                .header(juiceproto::headers::HOST_API_KEY, &self.api_key)
+                .header(juiceproto::headers::HOST_API_KEY, &api_key)
                 .header(
                     juiceproto::headers::BACKEND_ORIGIN,
                     &self.config.router.juiceback_origin,
@@ -885,6 +1120,98 @@ mod tests {
             )
             .expect("selection");
         assert_eq!(selection.region, "us1");
+    }
+
+    #[test]
+    fn host_node_rows_add_community_nodes_and_per_node_keys() {
+        let mut config = config();
+        config
+            .regions
+            .aliases
+            .insert("United States".to_string(), "us1".to_string());
+        let state = AppState::new(config);
+        state.apply_host_nodes(vec![
+            DbHostNode {
+                url: "https://f-community.example/".to_string(),
+                region: "United States".to_string(),
+                api_key: "community-secret".to_string(),
+            },
+            DbHostNode {
+                url: "https://f-eu1.example".to_string(),
+                region: "Europe".to_string(),
+                api_key: "official-secret".to_string(),
+            },
+        ]);
+        let nodes = state.node_snapshot();
+        let community = nodes
+            .iter()
+            .find(|node| node.url == "https://f-community.example")
+            .expect("community node");
+        assert_eq!(community.region, "us1");
+        assert_eq!(community.api_key().as_deref(), Some("community-secret"));
+        let official = nodes
+            .iter()
+            .find(|node| node.url == "https://f-eu1.example")
+            .expect("static node");
+        assert_eq!(official.region, "eu1");
+        assert_eq!(official.api_key().as_deref(), Some("official-secret"));
+
+        // A later sync without the community row removes it, while static
+        // nodes remain and keep their identity.
+        state.apply_host_nodes(Vec::new());
+        let nodes = state.node_snapshot();
+        assert!(
+            !nodes
+                .iter()
+                .any(|node| node.url == "https://f-community.example")
+        );
+        let official_again = nodes
+            .iter()
+            .find(|node| node.url == "https://f-eu1.example")
+            .expect("static node remains");
+        assert!(Arc::ptr_eq(&official, official_again));
+        assert_eq!(official_again.api_key(), None);
+    }
+
+    #[test]
+    fn loads_only_enabled_storage_rows_from_database() {
+        let path = std::env::temp_dir().join(format!(
+            "juicerouter-host-nodes-{}.sqlite",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&path);
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE host_nodes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                url TEXT NOT NULL UNIQUE,
+                region TEXT NOT NULL DEFAULT '',
+                kind TEXT NOT NULL DEFAULT 'storage',
+                official INTEGER NOT NULL DEFAULT 0,
+                enabled INTEGER NOT NULL DEFAULT 1,
+                api_key TEXT NOT NULL DEFAULT ''
+            );
+            INSERT INTO host_nodes (name, url, region, kind, enabled, api_key)
+                VALUES ('Community', 'https://f-community.example/', 'United States', 'storage', 1, 'secret');
+            INSERT INTO host_nodes (name, url, region, kind, enabled, api_key)
+                VALUES ('Disabled', 'https://f-disabled.example', 'us1', 'storage', 0, 'disabled-secret');
+            INSERT INTO host_nodes (name, url, region, kind, enabled, api_key)
+                VALUES ('Router', 'https://f-router.example', 'us1', 'router', 1, 'router-secret');",
+        )
+        .unwrap();
+        drop(conn);
+
+        let rows = load_db_host_nodes(&path).unwrap();
+        assert_eq!(
+            rows,
+            vec![DbHostNode {
+                url: "https://f-community.example".to_string(),
+                region: "United States".to_string(),
+                api_key: "secret".to_string(),
+            }]
+        );
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]

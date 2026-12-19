@@ -199,6 +199,7 @@ pub async fn direct_parallel_reserve_handler(
             &delete_token,
             now,
             ttl_secs,
+            storage_host.as_deref(),
         )?;
         parts.push(DirectParallelPart {
             part_index: i,
@@ -220,6 +221,7 @@ pub async fn direct_parallel_reserve_handler(
         &delete_token,
         now,
         ttl_secs,
+        storage_host.as_deref(),
     )?;
 
     // Persist the issued set before returning it: completion trusts only this

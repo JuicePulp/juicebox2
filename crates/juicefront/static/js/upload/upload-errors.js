@@ -91,10 +91,10 @@ export const E = Object.freeze({
 });
 
 /**
- * Codes that describe a transient condition worth resuming: transport
- * failures, timeouts/stalls, rate limits, expired sessions and server-side
- * 5xx. Everything else (bad request, too large, blocked, auth, missing) is
- * terminal and must surface as a hard error instead of a resume prompt.
+ * Codes that describe a transient client-side condition worth resuming:
+ * transport failures, timeouts/stalls, rate limits and expired sessions.
+ * Auth failures, policy errors and server-side 5xx responses are terminal and
+ * must surface as a hard error instead of parking and auto-resuming.
  */
 const RESUMABLE_CODES = new Set([
   E.WORKER_LOST,
@@ -104,16 +104,9 @@ const RESUMABLE_CODES = new Set([
   E.RETRY_EXHAUSTED,
   E.TRANSPORT_ERROR,
   E.NETWORK_ERROR,
-  E.CLOUDFLARE_ERROR,
-  E.GATEWAY_ERROR,
-  E.GATEWAY_TIMEOUT,
   E.SESSION_EXPIRED,
   E.CONFLICT,
   E.RATE_LIMITED,
-  E.SERVER_ERROR,
-  E.SERVER_BUSY,
-  E.SERVER_UNAVAILABLE,
-  E.UPSTREAM_ERROR,
   E.TUS_ERROR,
   E.TUS_PATCH_FAILED,
   E.TUS_OFFSET_MISMATCH,
@@ -123,6 +116,13 @@ const RESUMABLE_CODES = new Set([
 
 export function isResumableError(code) {
   return RESUMABLE_CODES.has(Number(code));
+}
+
+/** Authentication/policy failures and 5xx responses are terminal: never retry or restart a transfer. */
+export function isTerminalUploadStatus(status) {
+  const code = Number(status) || 0;
+  return code === 401 || code === 403 || code === 413 || code === 422 ||
+    (code >= 500 && code <= 599);
 }
 
 /** Integer to legacy name mapping, for logs and human-friendly titles. */
@@ -441,6 +441,13 @@ export function classifyFailure({ phase, err, status, statusText, body, code, me
   // 5. Last resort: deliberately never NETWORK_ERROR.
   if (!errorCode) errorCode = E.UPLOAD_FAILED;
 
+  // Auth, policy and 5xx responses are terminal regardless of a resumable
+  // server/body code: never let them become paused/auto-resumed.
+  if (isTerminalUploadStatus(status)) {
+    const terminalCode = STATUS_CODES[Number(status)];
+    if (terminalCode) errorCode = terminalCode;
+  }
+
   if (!errorMessage) errorMessage = ERROR_TEXT[errorCode] || ERROR_TEXT[E.UPLOAD_FAILED];
 
   // Surface the HTTP status when the message did not come from the server.
@@ -504,6 +511,7 @@ export class JuiceboxUploadErrors {
   static parseServerError = parseServerError;
   static classifyFailure = classifyFailure;
   static isResumableError = isResumableError;
+  static isTerminalUploadStatus = isTerminalUploadStatus;
   static formatError = formatError;
   static E = E;
   static ERROR_NAME = ERROR_NAME;

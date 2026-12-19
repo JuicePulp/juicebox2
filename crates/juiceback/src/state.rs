@@ -1,4 +1,7 @@
-use std::sync::Arc;
+use std::{
+    collections::{HashMap, HashSet},
+    sync::{Arc, RwLock},
+};
 
 use dashmap::DashMap;
 use r2d2::Pool;
@@ -13,6 +16,11 @@ use crate::{
 };
 
 pub type DbPool = Pool<SqliteConnectionManager>;
+
+fn trimmed_host(raw: &str) -> Option<&str> {
+    let value = raw.trim().trim_end_matches('/');
+    (!value.is_empty()).then_some(value)
+}
 
 pub struct ConnectedDevice {
     pub device_id: String,
@@ -47,6 +55,11 @@ pub struct AppState {
     pub db: DbPool,
     pub config: Arc<Config>,
     pub hosts: DeploymentHosts,
+    /// Enabled nodes marked official in the admin panel. Kept in sync with
+    /// `host_nodes` so trusting a node in the GUI takes effect immediately.
+    pub trusted_host_nodes: Arc<RwLock<HashSet<String>>>,
+    /// Per-node outbound API keys for community/remote hosts.
+    pub host_node_api_keys: Arc<RwLock<HashMap<String, String>>>,
     pub http: reqwest::Client,
     pub tus: TusMap,
 
@@ -106,6 +119,8 @@ impl AppState {
             db: pool,
             config: Arc::new(config),
             hosts,
+            trusted_host_nodes: Arc::new(RwLock::new(HashSet::new())),
+            host_node_api_keys: Arc::new(RwLock::new(HashMap::new())),
             http,
             tus: crate::tus::new_tus_state(),
             tus_senders: crate::tus::new_tus_sender_map(),
@@ -135,9 +150,69 @@ impl AppState {
         self.banned_ips.contains_key(ip)
     }
 
-    /// Internal auth headers only go to these.
+    /// Internal auth headers only go to configured first-party hosts and
+    /// enabled nodes marked official in the admin panel.
     pub(crate) fn is_official_host(&self, host: &str) -> bool {
-        self.hosts.is_trusted_target(host)
+        if self.hosts.is_trusted_target(host) {
+            return true;
+        }
+        let Some(host) = trimmed_host(host) else {
+            return false;
+        };
+        self.trusted_host_nodes
+            .read()
+            .is_ok_and(|trusted| trusted.contains(host))
+    }
+
+    /// Reloads the GUI-managed trusted-host and per-node API key lists.
+    pub async fn refresh_trusted_host_nodes(self: &Arc<Self>) -> Result<(), AppError> {
+        let urls = self
+            .db_call("list_trusted_host_node_urls", |db| {
+                crate::db::list_trusted_host_node_urls(db)
+            })
+            .await?;
+        let trusted = urls
+            .into_iter()
+            .filter_map(|url| trimmed_host(&url).map(str::to_owned))
+            .collect();
+        if let Ok(mut guard) = self.trusted_host_nodes.write() {
+            *guard = trusted;
+        }
+
+        let keys = self
+            .db_call("list_host_node_api_keys", |db| {
+                crate::db::list_host_node_api_keys(db)
+            })
+            .await?;
+        let keys = keys
+            .into_iter()
+            .filter_map(|(url, key)| trimmed_host(&url).map(|host| (host.to_owned(), key)))
+            .collect();
+        if let Ok(mut guard) = self.host_node_api_keys.write() {
+            *guard = keys;
+        }
+        Ok(())
+    }
+
+    /// Per-node upload-ticket key. A remote juicehost with its own API key
+    /// also uses that key as its ticket secret, so direct uploads to it must be
+    /// signed with the node key instead of this deployment's JWT secret.
+    pub(crate) fn ticket_secret_for_host(&self, host: Option<&str>) -> String {
+        let key = host
+            .and_then(trimmed_host)
+            .and_then(|host| self.host_node_api_keys.read().ok()?.get(host).cloned());
+        key.unwrap_or_else(|| self.config.ticket_jwt_secret.clone())
+    }
+
+    /// Internal headers to use for a custom host. Per-node keys override the
+    /// shared bootstrap key while keeping the deployment origin header.
+    pub(crate) fn headers_for_host(&self, host: &str) -> Option<reqwest::header::HeaderMap> {
+        let host = trimmed_host(host)?;
+        let key = self.host_node_api_keys.read().ok()?.get(host)?.clone();
+        let value = reqwest::header::HeaderValue::from_str(&key).ok()?;
+        let mut headers = self.juicehost_headers.clone();
+        headers.insert(juiceproto::headers::HOST_API_KEY, value);
+        Some(headers)
     }
 
     /// `ServiceUnavailable` in degraded mode.

@@ -6,6 +6,8 @@ import { JuiceboxApi } from "../core/api.js"
 const { publicFileInfo } = JuiceboxApi;
 import { JuiceboxCommon } from "./common.js"
 const { LiveProgress, uploadFailure, codedError, httpFailure, gzipBlob } = JuiceboxCommon;
+import { JuiceboxUploadErrors } from "./upload-errors.js"
+const { isResumableError, isTerminalUploadStatus } = JuiceboxUploadErrors;
 import { JuiceboxHttp } from "./http.js"
 const { ensureUploadSession, fetchWithTimeout, reserveQuickLink, waitForReservedFile, createTusSession } = JuiceboxHttp;
 
@@ -383,7 +385,9 @@ function startTusStreamUpload(item, file, controls) {
         await new Promise((res) => setTimeout(res, 2000 * failures));
         continue;
       }
-      const retryable = r.status === 400 || r.status === 408 || r.status >= 500;
+      if (isTerminalUploadStatus(r.status))
+        throw httpFailure(r.status, r.text, E.TUS_PATCH_FAILED);
+      const retryable = r.status === 400 || r.status === 408;
       if (!retryable)
         throw httpFailure(r.status, r.text, E.TUS_PATCH_FAILED);
       failures++;
@@ -435,8 +439,10 @@ function startTusStreamUpload(item, file, controls) {
       update({ id: item.id, state: "cancelled" });
       return;
     }
-    // A failed resume parks the item paused; `error` would drop it and lose the resume state.
-    if (item.resumeAttempt) {
+    const failure = uploadFailure("tus-stream", item, err);
+    // Only transient failures stay paused on a resume; auth and server-side
+    // failures must surface directly instead of restarting from zero.
+    if (item.resumeAttempt && isResumableError(failure.errorCode)) {
       update({
         id: item.id,
         state: "paused",
@@ -448,7 +454,7 @@ function startTusStreamUpload(item, file, controls) {
     }
     update({
       id: item.id,
-      ...uploadFailure("tus-stream", item, err),
+      ...failure,
       state: "error"
     });
   });

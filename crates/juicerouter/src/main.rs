@@ -22,16 +22,18 @@ async fn main() {
     let probe_interval = config.router.probe_interval_secs.max(5);
 
     let state = state::AppState::new(config);
-    let regions = state
-        .registry
-        .nodes
+    if let Err(error) = state.sync_host_nodes().await {
+        tracing::warn!("initial host node sync failed: {error}");
+    }
+    let nodes = state.node_snapshot();
+    let regions = nodes
         .iter()
         .map(|node| node.region.as_str())
         .collect::<Vec<_>>()
         .join(", ");
     tracing::info!(
         "router: {} node(s) [{regions}], probing every {probe_interval}s",
-        state.registry.nodes.len()
+        nodes.len()
     );
 
     let health_state = Arc::clone(&state);
@@ -71,8 +73,11 @@ async fn health_loop(
                 }
             }
             _ = ticker.tick() => {
-                for node in &state.registry.nodes {
-                    state.probe_node(node).await;
+                if let Err(error) = state.sync_host_nodes().await {
+                    tracing::debug!("host node sync failed: {error}");
+                }
+                for node in state.node_snapshot() {
+                    state.probe_node(&node).await;
                 }
             }
         }

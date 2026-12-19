@@ -9,7 +9,7 @@ const { encodeTusMeta } = JuiceboxTus;
 import { JuiceboxApi } from "../core/api.js"
 const { publicFileInfo } = JuiceboxApi;
 import { JuiceboxUploadErrors } from "./upload-errors.js"
-const { E } = JuiceboxUploadErrors;
+const { E, isResumableError, isTerminalUploadStatus } = JuiceboxUploadErrors;
 import { JuiceboxCommon } from "./common.js"
 const { generateId, gzipBlob, uploadFailure, codedError, httpFailure, LiveProgress } = JuiceboxCommon;
 import { JuiceboxHttp } from "./http.js"
@@ -198,7 +198,10 @@ async function uploadTusPart(item, file, sessionId, partIndex, totalParts, signa
         } else {
           if (!created.res.ok) {
             const failedBody = await created.res.text().catch(() => "");
-            throw httpFailure(created.res.status, failedBody, E.TUS_CREATE_FAILED);
+            const err = httpFailure(created.res.status, failedBody, E.TUS_CREATE_FAILED);
+            if (isTerminalUploadStatus(created.res.status))
+              err.nonRetryable = true;
+            throw err;
           }
           const location = created.res.headers.get("Location");
           if (!location)
@@ -339,7 +342,7 @@ async function uploadTusPart(item, file, sessionId, partIndex, totalParts, signa
               setTimeout(() => attempt(tries + 1), waitMs + Math.random() * 250);
               return;
             }
-            const transient = x.status === 0 || x.status === 408 || x.status >= 500;
+            const transient = x.status === 0 || x.status === 408;
             // A 409 means the server offset moved under us; adopt it if it is ahead.
             if (x.status === 409 && !partSignal.aborted) {
               discoverOffsetBounded().then((serverOff) => {
@@ -561,14 +564,17 @@ async function uploadTusPart(item, file, sessionId, partIndex, totalParts, signa
           });
           return { status: 200, data };
         } else {
-          throw httpFailure(r.status, r.text, E.TUS_PATCH_FAILED);
+          const err = httpFailure(r.status, r.text, E.TUS_PATCH_FAILED);
+          if (isTerminalUploadStatus(r.status))
+            err.nonRetryable = true;
+          throw err;
         }
       }
       if (healthLost)
         throw codedError("The resumable upload part session was lost.", E.TUS_ERROR);
       await reserveReady;
       const finalReserveId = getReserveId();
-      const finalRes = await fetchWithRetry(uploadUrl, {
+      const finalRes = await fetchWithTimeout(uploadUrl, {
         method: "PATCH",
         headers: {
           "Content-Type": "application/offset+octet-stream",
@@ -578,7 +584,7 @@ async function uploadTusPart(item, file, sessionId, partIndex, totalParts, signa
         },
         body: new Blob([]),
         signal
-      }, 3, 1000, DIRECT_COMPLETE_TIMEOUT_MS);
+      }, DIRECT_COMPLETE_TIMEOUT_MS);
       if (finalRes.ok) {
         const data = await finalRes.json();
         hooks.onPartState?.({
@@ -591,10 +597,12 @@ async function uploadTusPart(item, file, sessionId, partIndex, totalParts, signa
       }
       if (finalRes.status === 404)
         throw codedError("The resumable upload part session was lost during finalization.", E.TUS_COMPLETE_FAILED);
-      // fetchWithRetry returns the last non-ok response, so a 524/5xx would
-      // otherwise bypass the part-level retry loop that only catches throws.
-      if (finalRes.status === 0 || finalRes.status === 408 || finalRes.status >= 500)
-        throw httpFailure(finalRes.status, await finalRes.text().catch(() => ""), E.TUS_PATCH_FAILED);
+      if (finalRes.status === 0 || finalRes.status === 408 || finalRes.status >= 500) {
+        const err = httpFailure(finalRes.status, await finalRes.text().catch(() => ""), E.TUS_PATCH_FAILED);
+        if (isTerminalUploadStatus(finalRes.status))
+          err.nonRetryable = true;
+        throw err;
+      }
       return { status: finalRes.status };
     } finally {
       if (stallTimer)
@@ -618,6 +626,8 @@ async function uploadTusPart(item, file, sessionId, partIndex, totalParts, signa
         throw err;
       }
       lastError = err;
+      if (err?.nonRetryable)
+        throw err;
       console.warn(`TUS part ${partIndex} attempt ${attemptNo + 1} failed (${err?.message}); retrying with fresh session`);
       hooks.onReset();
       // Retry through the normal per-part create path: the batch session may
@@ -639,7 +649,7 @@ function fallbackToTus(item, file, controls, options = {}) {
   if (item.password || item.tusFallbackStarted)
     return false;
   const status = Number(options.status) || 0;
-  if (options.nonRetryable || status === 401 || status === 403 || status === 413 || status === 422)
+  if (options.nonRetryable || isTerminalUploadStatus(status))
     return false;
   const abandonId = item.reserveCleanupId || "";
   const abandonToken = item.reserveCleanupToken || "";
@@ -1214,7 +1224,8 @@ function startTusUpload(item, file, controls) {
       update({ id: item.id, state: "cancelled" });
       return;
     }
-    if (item.resumeAttempt) {
+    const failure = uploadFailure("tus", item, err, { status: err?.status, body: err?.body });
+    if (item.resumeAttempt && isResumableError(failure.errorCode)) {
       update({
         id: item.id,
         state: "paused",
@@ -1226,7 +1237,7 @@ function startTusUpload(item, file, controls) {
     }
     update({
       id: item.id,
-      ...uploadFailure("tus", item, err, { status: err?.status, body: err?.body }),
+      ...failure,
       state: "error"
     });
   });

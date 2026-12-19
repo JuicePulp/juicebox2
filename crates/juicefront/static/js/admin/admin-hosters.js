@@ -22,6 +22,7 @@ const { esc } = JuiceboxUtil;
         document.getElementById("hn-region").value = "";
         document.getElementById("hn-kind").value = "storage";
         document.getElementById("hn-official").value = "1";
+        document.getElementById("hn-api-key").value = "";
         document.getElementById("hn-enabled").checked = true;
         document.getElementById("hn-save").textContent = "Add node";
         document.getElementById("hn-cancel").hidden = true;
@@ -34,6 +35,10 @@ const { esc } = JuiceboxUtil;
         document.getElementById("hn-region").value = node.region || "";
         document.getElementById("hn-kind").value = node.kind === "router" ? "router" : "storage";
         document.getElementById("hn-official").value = node.official ? "1" : "0";
+        document.getElementById("hn-api-key").value = "";
+        document.getElementById("hn-api-key").placeholder = node.has_api_key
+            ? "API key configured (leave blank to keep)"
+            : "Remote host API key (optional)";
         document.getElementById("hn-enabled").checked = !!node.enabled;
         document.getElementById("hn-save").textContent = "Save node";
         document.getElementById("hn-cancel").hidden = false;
@@ -50,7 +55,7 @@ const { esc } = JuiceboxUtil;
         }
         var html = '<div class="table-wrap"><table>' +
             "<thead><tr>" +
-            "<th>Name</th><th>URL</th><th>Region</th><th>Kind</th><th>Visibility</th><th>Enabled</th><th>Actions</th>" +
+            "<th>Name</th><th>URL</th><th>Region</th><th>Kind</th><th>Visibility</th><th>API Key</th><th>Enabled</th><th>Actions</th>" +
             "</tr></thead><tbody>";
         for (var i = 0; i < allNodes.length; i++) {
             var n = allNodes[i];
@@ -61,6 +66,7 @@ const { esc } = JuiceboxUtil;
                 "<td>" + esc(n.region || "-") + "</td>" +
                 "<td>" + esc(n.kind) + "</td>" +
                 "<td>" + (n.official ? "Official" : "Community") + "</td>" +
+                "<td>" + (n.has_api_key ? "configured" : "-") + "</td>" +
                 "<td>" + (n.enabled ? "yes" : "no") + "</td>" +
                 '<td nowrap><a href="#" data-node-edit="' + attr(n.id) + '">Edit</a>' +
                 ' | <a href="#" data-node-toggle="' + attr(n.id) + '">' +
@@ -116,6 +122,8 @@ const { esc } = JuiceboxUtil;
             official: document.getElementById("hn-official").value === "1",
             enabled: document.getElementById("hn-enabled").checked,
         };
+        var apiKey = document.getElementById("hn-api-key").value.trim();
+        if (apiKey) payload.api_key = apiKey;
         if (!payload.name || !payload.url) {
             nodeStatus("Name and URL are required.");
             return;

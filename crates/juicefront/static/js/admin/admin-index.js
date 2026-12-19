@@ -28,13 +28,15 @@ const { esc } = JuiceboxUtil;
                 "</strong></p>" +
                 (versionInfo ? "<br />" + versionInfo : "") +
                 "<hr><br />" +
-                '<p><a href="/admin/files">View uploaded files</a></p><br />' +
-                '<p><a href="/admin/reports">View reports</a></p><br />' +
-                '<p><a href="/admin/feedback">View feedback</a></p><br />' +
-                '<p><a href="/admin/announcement">Site announcement</a></p><br />' +
+                '<div class="admin-options">' +
+                '<p><a href="/admin/files">View uploaded files</a></p>' +
+                '<p><a href="/admin/reports">View reports</a></p>' +
+                '<p><a href="/admin/feedback">View feedback</a></p>' +
+                '<p><a href="/admin/announcement">Site announcement</a></p>' +
                 '<p><a href="/admin/bans">Manage banned IPs</a></p>' +
                 '<p><a href="/admin/hosters">Manage host nodes &amp; known hosters</a></p>' +
                 '<p><a href="/admin/api-keys">Manage host API keys</a></p>' +
+                "</div>" +
                 "<br /><hr><br />" +
                 '<p><a href="/">Back to upload</a> - <a href="/admin/logout" id="logout-link">Logout</a></p>';
             const logoutEl = document.getElementById("logout-link");

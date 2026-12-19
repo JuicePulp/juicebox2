@@ -1,45 +1,82 @@
 # Privacy Policy - JuiceBox² (box.juicey.dev)
 
-Last updated: December 16, 2026
+Last updated: December 19, 2026
 
-**TL;DR (for convenience only, not legally binding. If it conflicts with the full text below, the full text governs):**
+## TL;DR
 
-- We collect as little data as possible. No accounts, names, or emails are required.
-- Your IP address is encrypted (AES-256-GCM) before storage, and hashed with a keyed HMAC (a secret "pepper") for rate-limiting and abuse prevention. The raw IP is never stored in plaintext, and the hash can't be reversed. Administrators can see the hash itself, but it can't be turned back into your IP.
-- A session cookie stores a deletion token so you can manage your own uploads. It is not used for tracking or ads.
-- Basic aggregate traffic stats come from Cloudflare, with no individual tracking or fingerprinting. We also use Sentry internally for bug and error tracking. Sentry is configured not to receive personal data such as IP addresses. Approximate geolocation of uploader IPs is looked up with ipwho.is over HTTPS.
-- Uploaded files are stored only to serve your link. They are deleted automatically after your chosen expiry, up to a default maximum of 7 days.
-- We don't sell your data, build profiles, or use tracking cookies.
-- The Service is hosted in Frankfurt, Germany (EU) via DigitalOcean. It may move in the future, possibly outside the EU, in which case we will update this policy.
-- You have the usual GDPR rights (access, deletion, and so on). However, most data auto-expires and cannot be linked to you, so many requests are already effectively handled by design.
-- The Service is not directed at anyone under 15.
+*For convenience only, not legally binding. If it conflicts with the full text below, the full text governs.*
 
-This Privacy Policy explains what data JuiceBox² ("we," "us," "the Service") processes when you use box.juicey.dev, and what rights you have over that data under the General Data Protection Regulation (GDPR).
+- **Data minimization:** We collect as little data as possible. No accounts, names, or emails are required.
+- **IP protection:** Your IP address is encrypted (AES-256-GCM) before storage, and hashed with a keyed HMAC (a secret "pepper") for rate-limiting and abuse prevention. The raw IP is never stored in plaintext, and the hash can't be reversed. Administrators can see the hash itself, but it can't be turned back into your IP.
+- **Session cookie:** A session cookie stores a deletion token so you can manage your own uploads. It is not used for tracking or ads.
+- **Analytics and errors:** Basic aggregate traffic stats come from Cloudflare, with no individual tracking or fingerprinting. We also use Sentry internally for bug and error tracking. Sentry is configured not to receive personal data such as IP addresses. Approximate geolocation of uploader IPs is looked up with ipwho.is over HTTPS.
+- **Short retention:** Uploaded files are stored only to serve your link. They are deleted automatically after your chosen expiry, up to a default maximum of 7 days.
+- **Decentralized by design:** JuiceBox² can use community-run custom servers or custom nodes. These nodes are independent operators, not controlled by us, and their data practices are governed by their own privacy policies. **Custom nodes MUST abide by our Terms of Service.**
+- **No data selling:** We don't sell your data, build profiles, or use tracking cookies.
+- **Hosting:** The Service is hosted in **Paris, France (EU)** via Oracle Cloud infrastructure. It may move in the future, possibly outside the EU, in which case we will update this policy.
+- **Your rights:** You have the usual GDPR rights (access, deletion, and so on). However, most data auto-expires and cannot be linked to you, so many requests are already effectively handled by design.
+- **Age:** The Service is not directed at anyone under 15.
 
-JuiceBox² is run by an individual as a personal, non-commercial project, not a registered company. For GDPR purposes, the operator acts as the data controller for the Service. You can reach us at legal@juicey.dev.
+## Overview and Controller
+
+This Privacy Policy explains what data JuiceBox² ("we," "us," "the Service") processes when you use [box.juicey.dev](https://box.juicey.dev), and what rights you have over that data under the General Data Protection Regulation (GDPR).
+
+JuiceBox² is run by an individual as a personal, non-commercial project, not a registered company. For GDPR purposes, the operator acts as the data controller for the Service. You can reach us at [legal@juicey.dev](mailto:legal@juicey.dev).
+
+## Data We Process
 
 We aim to collect as little personal data as possible, and the following describes exactly what happens. When you upload a file, we store your IP address encrypted with AES-256-GCM, so no plaintext IP ever sits in the database. We also compute a keyed HMAC-SHA256 hash of your IP address, using a secret "pepper" held by the server. The hash can't practically be reversed, and it exists purely as an internal identifier used to rate-limit uploads and to identify or ban repeat abusers. We process it on the basis of legitimate interest (Art. 6(1)(f) GDPR). Administrators can see the full hash in ban, report, and feedback views, but the raw IP is never returned in any interface. The encrypted IP and the hash are deleted when the associated file expires, except where retained for an active ban or legal requirements.
 
+### Session Cookie
+
 We also set a cookie containing a private key or deletion token. It lets you find and delete files you've uploaded during your session. This cookie is strictly necessary for that core function. We don't use it for tracking, advertising, or profiling. The cookie holds only the file IDs and deletion tokens for your own uploads, and it lasts up to 30 days or until you clear it. Because it is strictly necessary for the service you requested, ePrivacy rules do not require a consent banner for it. Under GDPR, it is covered by legitimate interest and contract performance.
 
-For analytics, we use Cloudflare to see basic, aggregate traffic numbers such as request volume. This does not involve individual tracking, fingerprinting, or cross-site profiling. It is based on our legitimate interest in keeping the Service running properly.
+### Analytics
 
-We also use Sentry, an internal error-tracking tool, to catch and diagnose bugs and crashes in the Service. Sentry captures code-level error data, such as stack traces and technical metadata about what the application was doing when an error occurred. It does not capture the content of uploaded files or filenames. IP addresses passed to Sentry are not sent at all, since Sentry is configured without default personal data, so they are not retained in identifiable form. This processing is based on our legitimate interest in maintaining and debugging the Service. Error data is retained according to Sentry's own default retention policy, rather than a custom period we set ourselves.
+**For analytics**, we use Cloudflare to see basic, aggregate traffic numbers such as request volume. This does not involve individual tracking, fingerprinting, or cross-site profiling. It is based on our legitimate interest in keeping the Service running properly.
 
-We also use ipwho.is, a third-party geolocation service, to estimate where uploads come from. To do this, the server briefly decrypts the stored IP address and sends it over HTTPS to ipwho.is, which returns an approximate location such as country, region, and city. The result is stored against the HMAC hash, never against the raw IP, and is kept for up to 30 days by default before being deleted. Only public IP addresses are sent, never file content or filenames. This is based on our legitimate interest in abuse prevention and service operation.
+### Error Tracking
+
+**We also use Sentry**, an internal error-tracking tool, to catch and diagnose bugs and crashes in the Service. Sentry captures code-level error data, such as stack traces and technical metadata about what the application was doing when an error occurred. It does not capture the content of uploaded files or filenames. IP addresses passed to Sentry are not sent at all, since Sentry is configured without default personal data, so they are not retained in identifiable form. This processing is based on our legitimate interest in maintaining and debugging the Service. Error data is retained according to Sentry's own default retention policy, rather than a custom period we set ourselves.
+
+### Geolocation
+
+**We also use ipwho.is**, a third-party geolocation service, to estimate where uploads come from. To do this, the server briefly decrypts the stored IP address and sends it over HTTPS to ipwho.is, which returns an approximate location such as country, region, and city. The result is stored against the HMAC hash, never against the raw IP, and is kept for up to 30 days by default before being deleted. Only public IP addresses are sent, never file content or filenames. This is based on our legitimate interest in abuse prevention and service operation.
+
+### Uploaded Files
 
 Files you upload, whether images, video, or audio, are stored so the Service can serve them via the link it generates. We don't scan file metadata such as EXIF data for personal information, and we don't use uploaded content for anything beyond hosting and serving it. Files are deleted automatically after your chosen expiration period, up to the instance maximum, which is 7 days by default. That maximum is a ceiling, not a guaranteed retention period, so files set to a shorter expiration are deleted sooner.
 
+## Decentralization and Custom Nodes
+
+JuiceBox² is decentralized by design. In addition to infrastructure we operate, the Service may use or route uploads, storage, previews, downloads, and related requests through independently operated third-party or community storage servers ("custom servers" or "custom nodes"), including nodes listed in the host picker, nodes configured by this instance's administrators, or a custom server address you choose or enter. When a custom node is used, your file and related technical data needed to store, serve, and manage it (such as the file ID, filename, size, MIME type, upload and expiry timestamps, and associated access or deletion credentials) may be sent to and processed by that custom node. Depending on the node's configuration and your request, the node may also receive your IP address, request headers, and basic request logs, and it may process or retain them under its own policies. Password-protected files are encrypted before being sent to custom nodes as described in our Terms of Service, but this is not end-to-end encryption and the node may be able to decrypt them to serve and manage them.
+
+**Custom nodes are operated by independent third parties, not by us.** We do not control their security, logging, analytics, cookies, retention periods, or other data practices, and their handling of your data is governed by their own privacy policies and legal obligations. You should review a custom node's privacy policy and terms before using it. **We require custom nodes** that interoperate with, are listed by, or receive traffic from JuiceBox² to abide by our Terms of Service, and we may delist or stop routing traffic to a node that violates them, but we are not responsible for an independent custom node's data practices except as required by applicable law.
+
+## What We Do Not Do
+
 There is also a fair amount we simply don't do. We don't require or collect accounts, names, or email addresses to use the Service. We don't sell or share data with advertisers, build cross-site profiles, use tracking cookies, or store raw IP addresses.
 
-On retention: uploaded files and their encrypted uploader IPs are deleted when the file expires. That is up to 7 days by default, or whatever ceiling the instance is configured to. The 7-day figure is the outer limit, not a guaranteed length of storage. Ban hashes are kept while a ban remains active. Geolocation records are kept for up to 30 days by default, as configured per instance. The deletion-token cookie lasts up to 30 days or until you clear it. Reports and feedback you send us are kept for a limited period (90 days by default, configurable per instance). Cloudflare's aggregate analytics follow Cloudflare's own retention policy and are not individually identifiable. Sentry error logs follow Sentry's own default retention policy, and contain code-level metadata only, never file content or IP addresses.
+## Data Retention
 
-The Service is currently hosted on DigitalOcean infrastructure in Frankfurt, Germany, within the EU. We plan to migrate to Oracle Cloud in the future, and the hosting location may change, potentially to somewhere outside the EU. If that happens, we will update this policy and, where legally required, put appropriate safeguards in place for any transfer outside the EU/EEA, such as Standard Contractual Clauses. Cloudflare, our CDN and analytics provider, processes data according to its own privacy policy and data transfer safeguards.
+**On retention:** Uploaded files and their encrypted uploader IPs are deleted when the file expires. That is up to 7 days by default, or whatever ceiling the instance is configured to. The 7-day figure is the outer limit, not a guaranteed length of storage. Ban hashes are kept while a ban remains active. Geolocation records are kept for up to 30 days by default, as configured per instance. The deletion-token cookie lasts up to 30 days or until you clear it. Reports and feedback you send us are kept for a limited period (90 days by default, configurable per instance). Cloudflare's aggregate analytics follow Cloudflare's own retention policy and are not individually identifiable. Sentry error logs follow Sentry's own default retention policy, and contain code-level metadata only, never file content or IP addresses.
 
-Because most of the data we hold is either hashed, cookie-based, or auto-deleted, many typical data-subject requests are already handled automatically, such as asking us to delete your data. Hashed IPs and cookies expire along with your file, and we can't reverse a hash to identify you in the first place. That said, under the GDPR you generally have the right to access data we hold about you, rectify inaccurate data, erase your data, restrict or object to processing, request data portability, and lodge a complaint with a supervisory authority. To exercise any of these rights, contact legal@juicey.dev. Keep in mind that, since we don't collect identifying information, we may not be able to locate data tied to "you" specifically beyond what is in your current session or cookie. If you believe your data has been processed unlawfully, you also have the right to lodge a complaint directly with France's data protection authority, the CNIL (Commission Nationale de l'Informatique et des Libertés), at www.cnil.fr or by post.
+## Hosting and International Transfers
+
+The Service is currently hosted on **Oracle Cloud infrastructure in Paris, France**, within the EU. The hosting location and provider may change, potentially to somewhere outside the EU. If that happens, we will update this policy and, where legally required, put appropriate safeguards in place for any transfer outside the EU/EEA, such as Standard Contractual Clauses. Cloudflare, our CDN and analytics provider, processes data according to its own privacy policy and data transfer safeguards.
+
+## Your GDPR Rights
+
+Because most of the data we hold is either hashed, cookie-based, or auto-deleted, many typical data-subject requests are already handled automatically, such as asking us to delete your data. Hashed IPs and cookies expire along with your file, and we can't reverse a hash to identify you in the first place. That said, under the GDPR you generally have the right to access data we hold about you, rectify inaccurate data, erase your data, restrict or object to processing, request data portability, and lodge a complaint with a supervisory authority. To exercise any of these rights, contact [legal@juicey.dev](mailto:legal@juicey.dev). Keep in mind that, since we don't collect identifying information, we may not be able to locate data tied to "you" specifically beyond what is in your current session or cookie. If you believe your data has been processed unlawfully, you also have the right to lodge a complaint directly with France's data protection authority, the CNIL (Commission Nationale de l'Informatique et des Libertés), at [www.cnil.fr](https://www.cnil.fr) or by post.
+
+## Children's Privacy
 
 The Service is not directed at children under 15, the digital age of consent under French and GDPR law, and we don't knowingly collect personal data from children under that age. Since no account creation is required, we have no reliable way to verify age. Users under 18 should have a parent or guardian's permission, as set out in our Terms of Service.
 
+## Changes to This Privacy Policy
+
 We may update this Privacy Policy from time to time, particularly as our hosting infrastructure changes. The "Last updated" date above reflects the most recent revision, and continued use of the Service after changes constitutes acceptance of the updated policy.
 
-Questions about this Privacy Policy or your data can be sent to legal@juicey.dev.
+## Contact
+
+Questions about this Privacy Policy or your data can be sent to [legal@juicey.dev](mailto:legal@juicey.dev).

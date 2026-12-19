@@ -170,6 +170,7 @@ pub async fn direct_upload_reserve_handler(
         &delete_token,
         now,
         ttl_secs,
+        storage_host.as_deref(),
     )?;
 
     let (public_url, raw_url, download_url) = public_urls_for(&state, &record);
