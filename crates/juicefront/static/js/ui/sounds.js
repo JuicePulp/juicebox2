@@ -148,7 +148,8 @@ export function setSoundVolume(value) {
 export function previewVolume(value) {
   applyVolume(value);
   try {
-    play("tap", { volume: 1 });
+    // The slider is a number changing, so it speaks with the count voice.
+    play("count", { volume: 1, emphasis: "subtle" });
   } catch {}
 }
 

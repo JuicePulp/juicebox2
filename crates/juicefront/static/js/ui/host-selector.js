@@ -2,6 +2,8 @@ import { JuiceboxUtil } from "../core/util.js"
 const { readCookie, writeCookie, formatSize } = JuiceboxUtil;
 import { JuiceboxUploadConfig } from "../upload/upload-config.js"
 const { mergeMaxFileSizeMaps, readMaxFileSizeMap } = JuiceboxUploadConfig;
+import { JuiceboxSounds } from "./sounds.js"
+const { playSound } = JuiceboxSounds;
 const PING_TIMEOUT_MS = 6000;
 const PING_ROUNDS = 3;
 const PING_MAX_CONSECUTIVE_FAILURES = 2;
@@ -299,6 +301,9 @@ async function pingOnce(s) {
     Promise.allSettled(manual.map((s) => pingRow(s))).then(() => {
       const online = manual.filter((s) => s.state === "online").length;
       setStatusLine(`${online}/${manual.length} ${str(root, "online", "Online").toLowerCase()}`);
+      // The ping results are in but nothing was chosen yet: ready to pick,
+      // or a warning when every host is down.
+      playSound(online > 0 ? "ready" : "warning", { emphasis: "subtle" });
     });
   }
   function applyFilters() {
@@ -356,6 +361,10 @@ async function pingOnce(s) {
   function activateRow(s) {
     if (s.state === "online") {
       selectRow(s);
+      return;
+    }
+    if (s.state === "offline") {
+      playSound("warning", { emphasis: "subtle" });
       return;
     }
     pendingSelect = s;
