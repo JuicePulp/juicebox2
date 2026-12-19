@@ -84,6 +84,7 @@
   --orange-500-15: rgba(249, 115, 22, 0.15);
   --orange-500-20: rgba(249, 115, 22, 0.2);
   --orange-500-50: rgba(249, 115, 22, 0.5);
+  --progress-tick: rgba(251, 146, 60, 0.6);
 
   --red-600: #dc2626;
   --red-500: #ef4444;
@@ -1236,16 +1237,16 @@ html[data-banned] .upload-tabs {
   background-image: linear-gradient(
     90deg,
     transparent calc(25% - 1px),
-    rgba(255, 255, 255, 0.25) calc(25% - 1px),
-    rgba(255, 255, 255, 0.25) 25%,
+    var(--progress-tick) calc(25% - 1px),
+    var(--progress-tick) 25%,
     transparent 25%,
     transparent calc(50% - 1px),
-    rgba(255, 255, 255, 0.25) calc(50% - 1px),
-    rgba(255, 255, 255, 0.25) 50%,
+    var(--progress-tick) calc(50% - 1px),
+    var(--progress-tick) 50%,
     transparent 50%,
     transparent calc(75% - 1px),
-    rgba(255, 255, 255, 0.25) calc(75% - 1px),
-    rgba(255, 255, 255, 0.25) 75%,
+    var(--progress-tick) calc(75% - 1px),
+    var(--progress-tick) 75%,
     transparent 75%
   );
 }

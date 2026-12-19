@@ -36,11 +36,35 @@
 }
 
 .files-quota__track {
+  position: relative;
   margin-top: 0.5rem;
   height: 0.5rem;
   border-radius: 999px;
   background-color: var(--juice-700);
   overflow: hidden;
+}
+
+.files-quota__track::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background-image: linear-gradient(
+    90deg,
+    transparent calc(25% - 1px),
+    var(--progress-tick) calc(25% - 1px),
+    var(--progress-tick) 25%,
+    transparent 25%,
+    transparent calc(50% - 1px),
+    var(--progress-tick) calc(50% - 1px),
+    var(--progress-tick) 50%,
+    transparent 50%,
+    transparent calc(75% - 1px),
+    var(--progress-tick) calc(75% - 1px),
+    var(--progress-tick) 75%,
+    transparent 75%
+  );
 }
 
 .files-quota__fill {
