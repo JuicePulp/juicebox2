@@ -103,11 +103,18 @@ function upsertItem(item) {
   } else {
     queueItem(item);
   }
+  syncAutoResume(item);
   publish();
 }
 function removeItem(id) {
   items = items.filter((i) => i.id !== id);
   removedIds.add(id);
+  const timer = resumeTimers.get(id);
+  if (timer) {
+    clearTimeout(timer);
+    resumeTimers.delete(id);
+  }
+  resumeAttempts.delete(id);
   void removeQueueItem(id);
   publish();
 }
@@ -138,14 +145,16 @@ const workerAcked = new Set;
 // tab's own port and cannot prove that broadcasts still reach any tab.
 let lastItemAt = 0;
 // The worker must ack an enqueue within this window or the upload restarts locally.
-const WORKER_ACK_TIMEOUT_MS = 8000;
+// Generous: a busy worker can take a while to get to the message, and retiring it
+// pauses every upload in every tab.
+const WORKER_ACK_TIMEOUT_MS = 20000;
 const HEARTBEAT_INTERVAL_MS = 8000;
 // No item/snapshot for this long while an upload is tracked means the worker can
 // answer pings but can no longer broadcast. Longer than any normal quiet phase
 // (TUS health polls, ticket finalisation) so busy uploads are not retired.
-const DEAF_WORKER_MS = 45000;
-const PONG_TIMEOUT_MS = 6000;
-const WORKER_PROBE_TIMEOUT_MS = 4000;
+const DEAF_WORKER_MS = 120000;
+const PONG_TIMEOUT_MS = 10000;
+const WORKER_PROBE_TIMEOUT_MS = 8000;
 // A failed handshake disables the worker only briefly; another tab may have fixed it.
 const WORKER_RETRY_MS = 30000;
 // Shared across tabs: a per-tab counter lets one tab retire the worker while
@@ -791,6 +800,40 @@ export async function resumeUpload(id, file, options = {}, fingerprint = "") {
 export function connectUploads() {
   void ensureHealthyPort();
 }
+// A resumable failure parks the item as paused. Retry it with a capped backoff
+// while this session still holds the File, instead of waiting for an `online`
+// event that may never come.
+const resumeTimers = new Map;
+const resumeAttempts = new Map;
+const AUTO_RESUME_MAX_ATTEMPTS = 5;
+function syncAutoResume(item) {
+  if (!item || !item.id)
+    return;
+  if (item.state !== "paused") {
+    const timer = resumeTimers.get(item.id);
+    if (timer) {
+      clearTimeout(timer);
+      resumeTimers.delete(item.id);
+    }
+    resumeAttempts.delete(item.id);
+    return;
+  }
+  if (!item.autoResume || !workerInputs.get(item.id)?.file || resumeTimers.has(item.id))
+    return;
+  const attempt = resumeAttempts.get(item.id) || 0;
+  if (attempt >= AUTO_RESUME_MAX_ATTEMPTS)
+    return;
+  resumeAttempts.set(item.id, attempt + 1);
+  const delay = Math.min(60000, 5000 * Math.pow(2, attempt));
+  resumeTimers.set(item.id, setTimeout(() => {
+    resumeTimers.delete(item.id);
+    const current = items.find((i) => i.id === item.id);
+    const input = workerInputs.get(item.id);
+    if (!current || current.state !== "paused" || !current.autoResume || !input?.file)
+      return;
+    void resumeUpload(item.id, input.file, { password: current.password || "" }, current.fingerprint || "").catch(() => {});
+  }, delay));
+}
 // A resumable failure parks the item as paused; when the network comes back,
 // resume it automatically (its File is still in memory this session).
 function autoResumeOnReconnect() {
@@ -803,6 +846,12 @@ function autoResumeOnReconnect() {
       const input = workerInputs.get(item.id);
       if (!input?.file)
         continue;
+      const timer = resumeTimers.get(item.id);
+      if (timer) {
+        clearTimeout(timer);
+        resumeTimers.delete(item.id);
+      }
+      resumeAttempts.delete(item.id);
       void resumeUpload(item.id, input.file, { password: item.password || "" }, item.fingerprint || "").catch(() => {});
     }
   });
