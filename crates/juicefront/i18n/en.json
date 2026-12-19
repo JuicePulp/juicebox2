@@ -173,6 +173,7 @@
   "settings.sound": "Sounds",
   "settings.sound_desc": "Interface sounds and feedback cues",
   "settings.sound_theme": "Sound theme",
+  "settings.sound_volume": "Volume",
   "settings.haptics": "Vibration",
   "settings.haptics_desc": "Vibrate on taps and upload events",
   "settings.motion": "Reduce motion",

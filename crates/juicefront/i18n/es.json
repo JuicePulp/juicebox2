@@ -167,6 +167,7 @@
   "settings.sound": "Sonidos",
   "settings.sound_desc": "Sonidos de la interfaz y avisos",
   "settings.sound_theme": "Tema de sonido",
+  "settings.sound_volume": "Volumen",
   "settings.haptics": "Vibración",
   "settings.haptics_desc": "Vibrar al tocar y en eventos de subida",
   "settings.motion": "Reducir animaciones",

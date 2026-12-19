@@ -178,6 +178,7 @@
   "settings.sound": "Звуки",
   "settings.sound_desc": "Звуки интерфейса и сигналы",
   "settings.sound_theme": "Звуковая тема",
+  "settings.sound_volume": "Громкость",
   "settings.haptics": "Вибрация",
   "settings.haptics_desc": "Вибрация при нажатиях и загрузках",
   "settings.motion": "Уменьшить анимации",
