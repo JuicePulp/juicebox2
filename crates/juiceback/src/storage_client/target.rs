@@ -319,6 +319,9 @@ pub(crate) async fn resolve_juicehost_target(
         if secure && state.is_official_host(h) {
             target.headers = state.juicehost_headers.clone();
         }
+        if secure && let Some(headers) = state.headers_for_host(h) {
+            target.headers = headers;
+        }
         Ok(target)
     } else {
         require_juicehost_url(&state.config.juicehost_url)?;

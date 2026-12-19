@@ -196,6 +196,9 @@ tr.expired {
   color: #888;
   margin-top: 0.5rem;
 }
+.admin-options p {
+  margin: 0;
+}
 .table-wrap {
   overflow-x: auto;
 }

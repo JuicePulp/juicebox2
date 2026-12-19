@@ -194,8 +194,8 @@ impl AppState {
             || !self.api_key.is_empty()
     }
 
-    /// A non-empty fetched list fully overrides the static key; otherwise the
-    /// static key (if any) is checked. Comparison is constant time.
+    /// The static bootstrap key and any fetched admin-managed key are both
+    /// accepted. Comparison is constant time.
     #[must_use]
     pub fn api_key_valid(&self, provided: &str) -> bool {
         self.with_api_key_hashes(|hashes| key_matches(hashes, &self.api_key, provided))
@@ -211,18 +211,23 @@ impl AppState {
     }
 }
 
-/// A non-empty override list wins outright; an empty or missing one falls back
-/// to the static key.
+/// Accepts the static bootstrap key or any active admin-managed key hash.
+/// Internal callers such as juiceback authenticate with the bootstrap key, so
+/// a non-empty admin list must not lock them out.
 fn key_matches(overrides: Option<&[String]>, static_key: &str, provided: &str) -> bool {
-    match overrides {
-        Some(hashes) if !hashes.is_empty() => {
-            let digest = hex::encode(Sha256::digest(provided.as_bytes()));
-            hashes
-                .iter()
-                .any(|hash| juiceutils::constant_time_eq(hash, &digest))
-        }
-        _ => !static_key.is_empty() && juiceutils::constant_time_eq(static_key, provided),
+    if !static_key.is_empty() && juiceutils::constant_time_eq(static_key, provided) {
+        return true;
     }
+    let Some(hashes) = overrides else {
+        return false;
+    };
+    if hashes.is_empty() {
+        return false;
+    }
+    let digest = hex::encode(Sha256::digest(provided.as_bytes()));
+    hashes
+        .iter()
+        .any(|hash| juiceutils::constant_time_eq(hash, &digest))
 }
 
 #[cfg(test)]
@@ -248,10 +253,10 @@ mod tests {
     }
 
     #[test]
-    fn non_empty_override_list_replaces_static_key() {
+    fn non_empty_override_list_accepts_static_and_managed_keys() {
         let hashes = [hash("managed")];
         assert!(key_matches(Some(&hashes), "static", "managed"));
-        assert!(!key_matches(Some(&hashes), "static", "static"));
+        assert!(key_matches(Some(&hashes), "static", "static"));
         assert!(!key_matches(Some(&hashes), "static", "wrong"));
     }
 }

@@ -68,11 +68,13 @@ pub fn mint_ticket(
     capability: &str,
     now: i64,
     ttl_secs: i64,
+    storage_host: Option<&str>,
 ) -> Result<String, AppError> {
     let claims = juiceproto::ticket::TicketClaims::new(
         sub, user_id, file_id, filename, mime_type, file_size, capability, now, ttl_secs,
     );
-    juiceproto::ticket::mint(&claims, &state.config.ticket_jwt_secret)
+    let secret = state.ticket_secret_for_host(storage_host);
+    juiceproto::ticket::mint(&claims, &secret)
         .map_err(|e| AppError::Internal(format!("JWT encoding failed: {e}")))
 }
 
@@ -125,18 +127,37 @@ pub async fn verify_ticket_and_ownership(
     get_op: &'static str,
     own_op: &'static str,
 ) -> Result<FileRecord, AppError> {
-    let claims = juiceproto::ticket::verify(ticket, &state.config.ticket_jwt_secret)
-        .map_err(|_| AppError::Unauthorized("Invalid upload ticket".into()))?;
+    let mut claims = juiceproto::ticket::verify(ticket, &state.config.ticket_jwt_secret).ok();
+    let mut looked_up = None;
+    if claims.is_none() {
+        let lookup_id = file_id.to_string();
+        let record = state
+            .db_call(get_op, move |db| db::get_file(db, &lookup_id))
+            .await?;
+        if let Some(record) = &record {
+            let secret = state.ticket_secret_for_host(record.storage_host.as_deref());
+            if secret != state.config.ticket_jwt_secret {
+                claims = juiceproto::ticket::verify(ticket, &secret).ok();
+            }
+        }
+        looked_up = record;
+    }
+    let claims = claims.ok_or_else(|| AppError::Unauthorized("Invalid upload ticket".into()))?;
     if claims.file_id != file_id || claims.user_id != user_id {
         return Err(AppError::Unauthorized(
             "Upload ticket does not match session".into(),
         ));
     }
-    let lookup_id = file_id.to_string();
-    let file = state
-        .db_call(get_op, move |db| db::get_file(db, &lookup_id))
-        .await?
-        .ok_or(AppError::NotFound)?;
+    let file = match looked_up {
+        Some(file) => file,
+        None => {
+            let lookup_id = file_id.to_string();
+            state
+                .db_call(get_op, move |db| db::get_file(db, &lookup_id))
+                .await?
+                .ok_or(AppError::NotFound)?
+        }
+    };
     let owner_id = user_id.to_string();
     let owned_id = file_id.to_string();
     let owned = state

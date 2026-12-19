@@ -54,6 +54,11 @@ pub struct RouterSettings {
     pub allowed_origins: Vec<String>,
     #[serde(default)]
     pub api_key: Option<String>,
+    /// Optional central juiceback SQLite database. When set, enabled
+    /// `host_nodes` rows (kind `storage`) are synced into the registry with
+    /// their per-node API keys and regions.
+    #[serde(default)]
+    pub database_path: Option<String>,
     #[serde(default = "default_backend_timeout_ms")]
     pub backend_timeout_ms: u64,
     #[serde(default = "default_resolve_cache_secs")]
@@ -77,6 +82,7 @@ impl Default for RouterSettings {
             juiceback_origin: default_juiceback_origin(),
             allowed_origins: Vec::new(),
             api_key: None,
+            database_path: None,
             backend_timeout_ms: default_backend_timeout_ms(),
             resolve_cache_secs: default_resolve_cache_secs(),
             probe_interval_secs: default_probe_interval_secs(),
@@ -135,6 +141,10 @@ fn default_probe_timeout_ms() -> u64 {
 pub struct RegionSettings {
     #[serde(default)]
     pub public_juicehosts: HashMap<String, String>,
+    /// Maps free-form admin region labels (case-insensitive) to routing
+    /// region keys, e.g. `"United States" = "us1"`.
+    #[serde(default)]
+    pub aliases: HashMap<String, String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -256,10 +266,15 @@ mod tests {
         let toml = r#"
 [router]
 juiceback_url = "http://127.0.0.1:6401"
+database_path = "/var/lib/juicebox/delta.db"
 
 [regions.public_juicehosts]
 eu1 = "https://f-eu1.example"
 us1 = "https://f-us1.example"
+
+[regions.aliases]
+"United States" = "us1"
+Europe = "eu1"
 
 [geo]
 default_region = "eu1"
@@ -275,6 +290,18 @@ US = "us1"
                 .get("us1")
                 .map(String::as_str),
             Some("https://f-us1.example")
+        );
+        assert_eq!(
+            config.router.database_path.as_deref(),
+            Some("/var/lib/juicebox/delta.db")
+        );
+        assert_eq!(
+            config
+                .regions
+                .aliases
+                .get("United States")
+                .map(String::as_str),
+            Some("us1")
         );
         assert_eq!(config.geo.default_region.as_deref(), Some("eu1"));
         assert_eq!(

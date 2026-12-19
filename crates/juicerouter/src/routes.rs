@@ -94,6 +94,8 @@ struct HealthView {
 fn node_views(state: &AppState) -> Vec<NodeView> {
     state
         .registry
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .nodes
         .iter()
         .map(|node| NodeView {
@@ -182,6 +184,8 @@ async fn upload_target(
         .and_then(|value| value.split('-').nth(1));
     let selection = state
         .registry
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .select_for(
             &state.config.geo,
             query.region.as_deref(),

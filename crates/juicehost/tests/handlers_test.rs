@@ -220,23 +220,29 @@ async fn serve_not_found() {
 
     // Link-preview crawlers get a 200 with the expired-file fallback embed so
     // Discord can unfurl it; ordinary clients keep the 404 below.
-    let (status, _, body) = get_bare(&app, "/f/nonexistent", Some("Discordbot/2.0")).await;
-    assert_eq!(status, StatusCode::OK);
-    let page = String::from_utf8_lossy(&body);
-    assert!(page.contains("og:image"));
-    assert!(page.contains("discord:component-embed"));
+    for uri in ["/f/nonexistent", "/v/nonexistent.mp4"] {
+        let (status, headers, body) = get_bare(&app, uri, Some("Discordbot/2.0")).await;
+        assert_eq!(status, StatusCode::OK, "{uri}");
+        assert_eq!(headers["cache-control"], "no-store", "{uri}");
+        let page = String::from_utf8_lossy(&body);
+        assert!(page.contains("og:image"), "{uri}");
+        assert!(page.contains("discord:component-embed"), "{uri}");
+    }
 
-    let resp = app
-        .oneshot(
-            Request::builder()
-                .uri("/f/nonexistent")
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
-    assert_eq!(resp.headers()["cache-control"], "no-store");
+    for uri in ["/f/nonexistent", "/v/nonexistent.mp4"] {
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(uri)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::NOT_FOUND, "{uri}");
+        assert_eq!(resp.headers()["cache-control"], "no-store", "{uri}");
+    }
 }
 
 #[tokio::test]

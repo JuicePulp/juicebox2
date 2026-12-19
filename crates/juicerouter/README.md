@@ -41,7 +41,26 @@ GET {node}/internal/file/00000000/stat
 
 on each node. That route is read-only and returns `200 {"exists":false}`
 when the key is accepted, so a healthy node must expose `/internal` and
-share the key.
+share the key. Static `[regions.public_juicehosts]` nodes use the global
+`JUICEROUTER_API_KEY` (or `JUICEHOST_API_KEY`) unless a matching row in the
+central database supplies its own key.
+
+### Dynamic host nodes
+
+When `[router] database_path` points at the central juiceback SQLite
+database (e.g. `/var/lib/juicebox/delta.db`), the router reloads enabled
+`host_nodes` rows with `kind = 'storage'` at startup and on every probe tick.
+Each node is probed and routed with its own `host_nodes.api_key` when set,
+falling back to the global key when blank. Disabling or deleting a node in
+the Host Nodes admin removes it from routing on the next sync; changing a
+node's key resets its cached health so it is re-probed. Nodes are ordered
+and selected by the same health/latency/capacity rules as static nodes.
+
+The row's `region` is normalized to lowercase and used as the routing region
+key (`us1`, `eu1`, ...). Add `[regions.aliases]` to map free-form labels
+such as `"United States" = "us1"` and `Europe = "eu1"`. Unmatched labels
+still participate as fallback nodes, and rows without a region use
+`community`. A database read error leaves the previous registry untouched.
 
 | Status | State | Upload candidate |
 | --- | --- | --- |

@@ -124,7 +124,9 @@ function startDirectUpload(item, file, controls) {
         break;
       if (result.status >= 200 && result.status < 300)
         break;
-      const retryable = result.status === 0 || result.status === 408 || result.status >= 500;
+      // Re-POSTing the whole body resets progress, so only retry a genuine
+      // transport/timeout failure. 5xx and auth responses are terminal.
+      const retryable = result.status === 0 || result.status === 408;
       if (!retryable || attempt === maxAttempts - 1)
         break;
     }
@@ -242,7 +244,7 @@ function startDirectTicketUpload(item, file, controls) {
   };
   const run = (async () => {
     await ensureUploadSession();
-    const attempt = async (isRetry) => {
+    const attempt = async () => {
       const reserveRes = await fetchWithTimeout(DIRECT_RESERVE_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -327,7 +329,9 @@ function startDirectTicketUpload(item, file, controls) {
             : await xhrSendBytes(uploadUrl, file, ticket, noteBytes, runState, xhrRef);
           if (uploadStatus.ok)
             break;
-          const retryableStatus = uploadStatus.status === 408 || uploadStatus.status >= 500;
+          // A 5xx or auth response must surface immediately; retrying would
+          // restart the same bytes from zero.
+          const retryableStatus = uploadStatus.status === 408;
           if (!retryableStatus || uploadTry === maxUploadTries - 1)
             break;
           const health = await directPartHealth(uploadUrl, fileId, file.size);
@@ -342,8 +346,9 @@ function startDirectTicketUpload(item, file, controls) {
             throw err;
           if (uploadTry === maxUploadTries - 1) {
             progress.destroy();
-            const failure = uploadFailure("direct-ticket-upload", item, err);
-            if (sentBytes === 0 && fallbackToTus(item, file, controls))
+            const failure = uploadFailure("direct-ticket-upload", item, err, { status: err?.status });
+            if (sentBytes === 0 && !err?.nonRetryable &&
+                fallbackToTus(item, file, controls, { status: err?.status, nonRetryable: err?.nonRetryable }))
               return;
             update({ id: item.id, ...failure, state: "error" });
             return;
@@ -366,10 +371,6 @@ function startDirectTicketUpload(item, file, controls) {
         const health = await directPartHealth(uploadUrl, fileId, file.size);
         if (health)
           uploadStatus = { status: 200, ok: true, body: JSON.stringify(health) };
-      }
-      if ((uploadStatus.status === 401 || uploadStatus.status === 403) && !isRetry) {
-        attempt(true);
-        return;
       }
       if (!uploadStatus.ok) {
         let code;
@@ -402,10 +403,6 @@ function startDirectTicketUpload(item, file, controls) {
       });
       if (runState.cancelled)
         throw new Error("Upload cancelled");
-      if ((completeRes.status === 401 || completeRes.status === 403) && !isRetry) {
-        attempt(true);
-        return;
-      }
       if (completeRes.status === 409) {
         const info = await publicFileInfo(fileId);
         if (info.ok) {
@@ -463,10 +460,11 @@ function startDirectTicketUpload(item, file, controls) {
         progress: 100
       });
     };
-    await attempt(false);
+    await attempt();
   })().catch((err) => {
-    const failure = uploadFailure("direct-ticket", item, err);
-    if (!runState.cancelled && sentBytes === 0 && fallbackToTus(item, file, controls))
+    const failure = uploadFailure("direct-ticket", item, err, { status: err?.status });
+    if (!runState.cancelled && sentBytes === 0 && !err?.nonRetryable &&
+        fallbackToTus(item, file, controls, { status: err?.status, nonRetryable: err?.nonRetryable }))
       return;
     update({
       id: item.id,

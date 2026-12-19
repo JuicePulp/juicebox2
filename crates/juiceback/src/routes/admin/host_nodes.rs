@@ -32,6 +32,11 @@ pub struct HostNodeRequest {
 
     #[serde(default = "default_enabled")]
     pub enabled: bool,
+
+    /// Optional outbound API key for this remote host. Omitted or blank on
+    /// update keeps the existing key.
+    #[serde(default)]
+    pub api_key: Option<String>,
 }
 
 const fn default_enabled() -> bool {
@@ -49,6 +54,7 @@ struct ValidatedNode {
     kind: String,
     official: bool,
     enabled: bool,
+    api_key: Option<String>,
 }
 
 /// Trims and validates every field, normalizing the URL to `scheme://host`.
@@ -87,6 +93,23 @@ fn validate(payload: HostNodeRequest) -> Result<ValidatedNode, AppError> {
         ));
     };
 
+    let api_key = payload
+        .api_key
+        .map(|key| key.trim().to_string())
+        .filter(|key| !key.is_empty());
+    if let Some(key) = &api_key {
+        if key.len() > 512 {
+            return Err(AppError::BadRequest(
+                "api_key must be 512 characters or fewer".into(),
+            ));
+        }
+        if reqwest::header::HeaderValue::from_str(key).is_err() {
+            return Err(AppError::BadRequest(
+                "api_key contains invalid header characters".into(),
+            ));
+        }
+    }
+
     Ok(ValidatedNode {
         name,
         url,
@@ -94,6 +117,7 @@ fn validate(payload: HostNodeRequest) -> Result<ValidatedNode, AppError> {
         kind,
         official: payload.official,
         enabled: payload.enabled,
+        api_key,
     })
 }
 
@@ -156,8 +180,9 @@ pub async fn create_host_node_handler(
 ) -> Result<(StatusCode, Json<db::HostNodeRecord>), AppError> {
     let node = validate(payload)?;
     ensure_url_available(&state, &node.url, None).await?;
+    let api_key = node.api_key.clone();
 
-    let record = state
+    let mut record = state
         .db_call("create_host_node", move |db| {
             db::create_host_node(
                 db,
@@ -170,6 +195,22 @@ pub async fn create_host_node_handler(
             )
         })
         .await?;
+    if let Some(key) = api_key {
+        let id = record.id;
+        state
+            .db_call("set_host_node_api_key", move |db| {
+                db::set_host_node_api_key(db, id, &key)
+            })
+            .await?;
+        record = state
+            .db_call("get_host_node", move |db| db::get_host_node(db, id))
+            .await?
+            .ok_or(AppError::NotFound)?;
+    }
+
+    if let Err(error) = state.refresh_trusted_host_nodes().await {
+        tracing::warn!("failed to refresh trusted host nodes: {error}");
+    }
 
     tracing::info!(
         "admin created host node id={} url={} by={}",
@@ -204,8 +245,9 @@ pub async fn update_host_node_handler(
 ) -> Result<Json<db::HostNodeRecord>, AppError> {
     let node = validate(payload)?;
     ensure_url_available(&state, &node.url, Some(id)).await?;
+    let api_key = node.api_key.clone();
 
-    let record = state
+    let updated = state
         .db_call("update_host_node", move |db| {
             db::update_host_node(
                 db,
@@ -219,9 +261,24 @@ pub async fn update_host_node_handler(
             )
         })
         .await?;
-    let Some(record) = record else {
+    if updated.is_none() {
         return Err(AppError::NotFound);
-    };
+    }
+    if let Some(key) = api_key {
+        state
+            .db_call("set_host_node_api_key", move |db| {
+                db::set_host_node_api_key(db, id, &key)
+            })
+            .await?;
+    }
+    let record = state
+        .db_call("get_host_node", move |db| db::get_host_node(db, id))
+        .await?
+        .ok_or(AppError::NotFound)?;
+
+    if let Err(error) = state.refresh_trusted_host_nodes().await {
+        tracing::warn!("failed to refresh trusted host nodes: {error}");
+    }
 
     tracing::info!(
         "admin updated host node id={id} url={} by={}",
@@ -254,6 +311,10 @@ pub async fn delete_host_node_handler(
         .await?;
     if !deleted {
         return Err(AppError::NotFound);
+    }
+
+    if let Err(error) = state.refresh_trusted_host_nodes().await {
+        tracing::warn!("failed to refresh trusted host nodes: {error}");
     }
 
     tracing::info!("admin deleted host node id={id} by={}", admin.claims.sub);

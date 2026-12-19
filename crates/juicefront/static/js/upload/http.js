@@ -4,9 +4,11 @@ import { JuiceboxApi } from "../core/api.js"
 const { publicFileInfo } = JuiceboxApi;
 import { sendBytesStreaming } from "./stream-body.js"
 
-// 520-524 are Cloudflare origin failures and behave like 502-504 for retries.
+// Only a genuine transport failure is retried. Server-side failures (5xx and
+// Cloudflare origin errors) must surface immediately rather than restarting
+// the request.
 function isTransientStatus(status) {
-  return status === 0 || status >= 520 && status <= 524 || status === 502 || status === 503 || status === 504;
+  return status === 0;
 }
 /** `Retry-After` (or legacy `x-ratelimit-after`) in seconds, clamped to 60 s; `fallbackMs` when absent or unparsable. */
 function retryAfterMs(res, fallbackMs) {

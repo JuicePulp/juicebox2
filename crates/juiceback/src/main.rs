@@ -174,6 +174,9 @@ fn main() {
         }
 
         let state = AppState::new(pool, config.clone(), http.clone(), juicehost_headers.clone(), jh_config);
+        if let Err(error) = state.refresh_trusted_host_nodes().await {
+            tracing::warn!("failed to load trusted host nodes from database: {error}");
+        }
 
         state.reload_banned_ips();
 

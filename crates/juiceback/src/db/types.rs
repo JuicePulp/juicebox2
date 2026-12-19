@@ -78,6 +78,7 @@ pub struct HostNodeRecord {
     pub kind: String,
     pub official: bool,
     pub enabled: bool,
+    pub has_api_key: bool,
     pub created_at: i64,
     pub updated_at: i64,
 }

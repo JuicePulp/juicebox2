@@ -19,6 +19,9 @@ home_url = "https://f.juicey.dev"
 # [security] allowed_origins.
 juiceback_origin = "https://box.juicey.dev"
 # api_key = "..."   # prefer JUICEROUTER_API_KEY / JUICEHOST_API_KEY
+# Optional central juiceback database: syncs enabled storage nodes from
+# host_nodes, using each node's own api_key when set.
+# database_path = "/var/lib/juicebox/delta.db"
 backend_timeout_ms = 2000
 resolve_cache_secs = 30
 probe_interval_secs = 30
@@ -32,6 +35,11 @@ local_upstream = "http://127.0.0.1:6402"
 eu1 = "https://f-eu1.juicey.dev"
 eu2 = "https://f-eu2.juicey.dev"
 us1 = "https://f-us1.juicey.dev"
+
+# Optional free-form admin region labels -> routing region keys.
+# [regions.aliases]
+# "united states" = "us1"
+# europe = "eu1"
 
 [geo]
 default_region = "eu1"

@@ -9,7 +9,7 @@ use axum::{
 use juiceutils::{
     size::{SizeStyle, format_size},
     text::{escape_html, truncate_chars},
-    web::NO_STORE,
+    web::{NO_STORE, prevent_file_caching},
 };
 
 use super::{
@@ -20,7 +20,7 @@ use super::{
     zip_index::{self, Resolved},
 };
 use crate::{
-    error::{frozen_html, not_found_html},
+    error::{frozen_html, not_found_html_for},
     state::AppState,
     storage,
     storage::valid_component as is_valid_id,
@@ -243,7 +243,7 @@ fn embed_art_url(abs_page: &str, art: &str) -> String {
         .map(|u| u.origin().ascii_serialization())
         .filter(|o| o != "null")
         .unwrap_or_else(|| EMBED_ART_FALLBACK_ORIGIN.to_owned());
-    format!("{origin}/embed/{art}")
+    format!("{origin}/embed/{art}?v=20261219a")
 }
 
 /// True when the request wants raw bytes rather than HTML. `sec-fetch-mode:
@@ -383,11 +383,10 @@ fn component_embed_payload(
             "content": format!("```\n{}\n```", truncate_chars(snippet, 1000)),
         }));
     }
-    if embed_gallery_supported(page.kind, &page.extension)
-        && media_url_usable(abs_raw)
-        && media_embeddable(page)
+    if let Some(media_url) =
+        embed_gallery_url(page, abs_raw, abs_page).filter(|url| media_url_usable(url))
     {
-        let mut item = serde_json::json!({ "media": { "url": abs_raw } });
+        let mut item = serde_json::json!({ "media": { "url": media_url } });
         if let Some(author) = page.author.as_deref() {
             item["description"] = serde_json::Value::String(truncate_chars(author, 80));
         }
@@ -395,18 +394,6 @@ fn component_embed_payload(
             "type": 12,
             "items": [item],
         }));
-    } else if embed_gallery_supported(page.kind, &page.extension) && !media_embeddable(page) {
-        let fallback = embed_art_url(abs_page, "too-large.png");
-        if media_url_usable(&fallback) {
-            let mut item = serde_json::json!({ "media": { "url": fallback } });
-            if let Some(author) = page.author.as_deref() {
-                item["description"] = serde_json::Value::String(truncate_chars(author, 80));
-            }
-            container.push(serde_json::json!({
-                "type": 12,
-                "items": [item],
-            }));
-        }
     } else if page.kind == PreviewKind::Audio
         && let Some(url) = audio_video_url.filter(|url| media_url_usable(url))
     {
@@ -491,12 +478,8 @@ fn compact_component_embed(
         "type": 10,
         "content": format!("## [{name}]({abs_page})\n{meta}"),
     })];
-    let media_url = if embed_gallery_supported(page.kind, &page.extension) {
-        if media_embeddable(page) {
-            Some(abs_raw.to_owned())
-        } else {
-            Some(embed_art_url(abs_page, "too-large.png"))
-        }
+    let media_url = if matches!(page.kind, PreviewKind::Image | PreviewKind::Video) {
+        embed_gallery_url(page, abs_raw, abs_page)
     } else if page.kind == PreviewKind::Audio {
         audio_video_url.map(str::to_owned)
     } else {
@@ -576,14 +559,26 @@ fn component_embed_script(
     )
 }
 
-/// Discord documents a 10 s budget for the whole unfurl *including measuring
-/// every image and video*, not a byte cap. This is a conservative heuristic:
-/// above it the media is dropped so the preview degrades to text instead of
-/// risking a failed unfurl.
-const DISCORD_MEDIA_EMBED_MAX_BYTES: u64 = 8 * 1024 * 1024;
+/// Discord's commonly documented 200 MB media limit. Files at or below it
+/// embed directly; anything larger keeps the embed shell and shows the
+/// "too large" fallback art instead of dropping the media block.
+const DISCORD_MEDIA_EMBED_MAX_BYTES: u64 = 200 * 1024 * 1024;
 
 fn media_embeddable(page: &PreviewPage) -> bool {
     page.size <= DISCORD_MEDIA_EMBED_MAX_BYTES
+}
+
+/// Direct media for embeddable gallery files, or the oversized fallback art so
+/// large images/videos still produce a visible embed.
+fn embed_gallery_url(page: &PreviewPage, abs_raw: &str, abs_page: &str) -> Option<String> {
+    if !matches!(page.kind, PreviewKind::Image | PreviewKind::Video) {
+        return None;
+    }
+    if media_embeddable(page) {
+        embed_gallery_supported(page.kind, &page.extension).then(|| abs_raw.to_owned())
+    } else {
+        Some(embed_art_url(abs_page, "too-large.png"))
+    }
 }
 
 struct AudioEmbedUrls {
@@ -1003,7 +998,7 @@ fn player_stage_html(page: &PreviewPage) -> String {
         (format!(" src=\"{raw}\""), String::new())
     };
     format!(
-        "<juice-player id=\"media\" class=\"juice-player\"{src_attr}{data_attr} data-fallback-kind=\"{fallback_kind}\" data-fallback-src=\"{raw}\"{fallback_label} worker-url=\"/api/player/decoder.worker.js?v=20261115a\" soundfont-url=\"/api/player/gm.sf2\" ruffle-url=\"/api/player/ruffle/ruffle.js\" hide-empty{label}></juice-player>{fallback_noscript}",
+        "<juice-player id=\"media\" class=\"juice-player\"{src_attr}{data_attr} data-fallback-kind=\"{fallback_kind}\" data-fallback-src=\"{raw}\"{fallback_label} worker-url=\"/api/player/decoder.worker.js?v=20261219a\" soundfont-url=\"/api/player/gm.sf2\" ruffle-url=\"/api/player/ruffle/ruffle.js\" hide-empty{label}></juice-player>{fallback_noscript}",
         label = author_attr(page, "aria-label"),
     )
 }
@@ -1086,7 +1081,7 @@ fn player_script_html(page: &PreviewPage) -> String {
 </script>",
     );
     html.push_str(
-        "<script type=\"module\" src=\"/api/player/index.js?v=20261115a\" onerror=\"window.__juiceHostFallback&&window.__juiceHostFallback()\"></script><script nomodule>window.__juiceHostFallback&&window.__juiceHostFallback()</script>",
+        "<script type=\"module\" src=\"/api/player/index.js?v=20261219a\" onerror=\"window.__juiceHostFallback&&window.__juiceHostFallback()\"></script><script nomodule>window.__juiceHostFallback&&window.__juiceHostFallback()</script>",
     );
     if needs_file_load(page) {
         // Some uploads named .mid are actually WAV renders. Sniff the RIFF
@@ -1696,7 +1691,14 @@ async fn preview_file_inner(
                 None
             };
             if live.is_none() && backend.is_none() {
-                return Ok(not_found_html().into_response());
+                return Ok(prevent_file_caching(
+                    not_found_html_for(
+                        headers
+                            .get(header::USER_AGENT)
+                            .and_then(|v| v.to_str().ok()),
+                    )
+                    .into_response(),
+                ));
             }
 
             let (mut filename, mut mime, total, uploaded, complete) = if let Some(progress) = live {
@@ -2230,52 +2232,107 @@ mod tests {
     }
 
     #[test]
-    fn large_media_shows_embed_fallback_art() {
-        let image = |size: u64| PreviewPage {
-            kind: PreviewKind::Image,
-            title: "Photo - Juicebox²".into(),
-            filename: "sample.png".into(),
-            display_name: "sample.png".into(),
+    fn media_embed_limit_is_200_mb_and_oversized_uses_fallback_art() {
+        assert_eq!(DISCORD_MEDIA_EMBED_MAX_BYTES, 200 * 1024 * 1024);
+
+        let page = |kind: PreviewKind, extension: &str, mime: &str, size: u64| PreviewPage {
+            kind,
+            title: format!("sample.{extension} - Juicebox²"),
+            filename: format!("sample.{extension}"),
+            display_name: format!("sample.{extension}"),
             author: None,
             size_label: format_size(size, SizeStyle::Fixed1),
             size,
-            raw_url: "/f/sample.png".into(),
-            download_url: "/d/sample.png".into(),
-            page_url: "/v/sample.png".into(),
+            raw_url: format!("/f/sample.{extension}"),
+            download_url: format!("/d/sample.{extension}"),
+            page_url: format!("/v/sample.{extension}"),
             file_id: "sample".into(),
-            mime: "image/png".into(),
-            extension: "png".into(),
+            mime: mime.into(),
+            extension: extension.into(),
             zip_html: None,
             text_head: None,
             uploading: None,
         };
-        let url = "https://f.juicey.dev/v/Ng6g5AoW.png";
-        let download = "https://f.juicey.dev/d/Ng6g5AoW.png";
+        let image = |size| page(PreviewKind::Image, "png", "image/png", size);
+        let video = |size| page(PreviewKind::Video, "mp4", "video/mp4", size);
 
-        let small = image(512 * 1024);
-        let small_tags = og_tags(&small, url, url, None);
-        assert!(small_tags.contains("og:image"), "{small_tags}");
-        assert!(small_tags.contains("summary_large_image"));
-        let small_payload = component_embed_payload(&small, url, url, download, None);
-        assert!(small_payload.to_string().contains("\"type\":12"));
-        assert!(small_payload.to_string().contains(url));
+        let img_raw = "https://f.juicey.dev/f/sample.png";
+        let img_page = "https://f.juicey.dev/v/sample.png";
+        let img_download = "https://f.juicey.dev/d/sample.png";
+        let fallback = "https://f.juicey.dev/embed/too-large.png?v=20261219a";
 
-        let big = image(20 * 1024 * 1024);
-        let big_tags = og_tags(&big, url, url, None);
+        // 20 MB used to be treated as oversized; it must embed directly now.
+        for size in [20 * 1024 * 1024, DISCORD_MEDIA_EMBED_MAX_BYTES] {
+            let image = image(size);
+            let tags = og_tags(&image, img_raw, img_page, None);
+            assert!(
+                tags.contains(&format!("og:image\" content=\"{img_raw}")),
+                "{tags}"
+            );
+            assert!(!tags.contains("too-large.png"), "{tags}");
+            assert!(tags.contains("summary_large_image"), "{tags}");
+            let payload = component_embed_payload(&image, img_raw, img_page, img_download, None);
+            let json = payload.to_string();
+            assert!(
+                json.contains(&format!("\"media\":{{\"url\":\"{img_raw}\"")),
+                "{json}"
+            );
+            assert!(!json.contains("too-large.png"), "{json}");
+        }
+
+        let big = image(DISCORD_MEDIA_EMBED_MAX_BYTES + 1);
+        let big_tags = og_tags(&big, img_raw, img_page, None);
         assert!(big_tags.contains("og:image"), "{big_tags}");
         assert!(
-            big_tags.contains("https://f.juicey.dev/embed/too-large.png"),
+            big_tags.contains(&format!("content=\"{fallback}\"")),
             "{big_tags}"
         );
         assert!(big_tags.contains("summary_large_image"));
         assert!(big_tags.contains("og:title") && big_tags.contains("og:description"));
-        let big_payload = component_embed_payload(&big, url, url, download, None);
+        let big_payload = component_embed_payload(&big, img_raw, img_page, img_download, None);
         let big_json = big_payload.to_string();
         assert!(big_json.contains("\"type\":12"), "{big_json}");
-        assert!(big_json.contains("/embed/too-large.png"), "{big_json}");
+        assert!(big_json.contains(fallback), "{big_json}");
         assert!(
-            !big_json.contains(&format!("\"media\":{{\"url\":\"{url}\"")),
+            !big_json.contains(&format!("\"media\":{{\"url\":\"{img_raw}\"")),
             "oversized media must not be embedded directly: {big_json}"
+        );
+        let script = component_embed_script(&big, img_raw, img_page, img_download, None);
+        assert!(script.contains(fallback), "{script}");
+
+        let vid_raw = "https://f.juicey.dev/f/sample.mp4";
+        let vid_page = "https://f.juicey.dev/v/sample.mp4";
+        let vid_download = "https://f.juicey.dev/d/sample.mp4";
+        let vid_fallback = "https://f.juicey.dev/embed/too-large.png?v=20261219a";
+
+        let cap_video = video(DISCORD_MEDIA_EMBED_MAX_BYTES);
+        let cap_tags = og_tags(&cap_video, vid_raw, vid_page, None);
+        assert!(
+            cap_tags.contains(&format!("og:video\" content=\"{vid_raw}")),
+            "{cap_tags}"
+        );
+        assert!(!cap_tags.contains("too-large.png"), "{cap_tags}");
+        let cap_payload =
+            component_embed_payload(&cap_video, vid_raw, vid_page, vid_download, None);
+        assert!(cap_payload.to_string().contains(vid_raw));
+        assert!(!cap_payload.to_string().contains("too-large.png"));
+
+        let big_video = video(DISCORD_MEDIA_EMBED_MAX_BYTES + 1);
+        let big_video_tags = og_tags(&big_video, vid_raw, vid_page, None);
+        assert!(!big_video_tags.contains("og:video"), "{big_video_tags}");
+        assert!(big_video_tags.contains("og:image"), "{big_video_tags}");
+        assert!(
+            big_video_tags.contains(&format!("content=\"{vid_fallback}\"")),
+            "{big_video_tags}"
+        );
+        assert!(big_video_tags.contains("summary_large_image"));
+        let big_video_payload =
+            component_embed_payload(&big_video, vid_raw, vid_page, vid_download, None);
+        let big_video_json = big_video_payload.to_string();
+        assert!(big_video_json.contains(vid_fallback), "{big_video_json}");
+        assert!(
+            !big_video_json.contains(&format!("\"media\":{{\"url\":\"{vid_raw}\"")),
+            "oversized video must not be embedded directly: {big_video_json}"
         );
     }
 

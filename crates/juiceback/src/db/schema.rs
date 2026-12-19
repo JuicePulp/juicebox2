@@ -54,6 +54,7 @@ const MIGRATIONS: &[(&str, fn(&Connection) -> Result<()>)] = &[
     ("host_api_keys", m21_host_api_keys),
     ("file_content_index", m22_file_content_index),
     ("parallel_upload_parts", m23_parallel_upload_parts),
+    ("host_nodes.api_key", m24_host_node_api_key),
 ];
 
 fn m14_ip_geolocation(conn: &Connection) -> Result<()> {
@@ -634,6 +635,16 @@ fn m21_host_api_keys(conn: &Connection) -> Result<()> {
 
 /// Same-user content dedup: (owner, content hash, size) -> file id. Liveness is
 /// resolved by joining `files`/`client_files`, so no expiry cleanup is needed.
+fn m24_host_node_api_key(conn: &Connection) -> Result<()> {
+    if !has_column(conn, "host_nodes", "api_key")? {
+        conn.execute(
+            "ALTER TABLE host_nodes ADD COLUMN api_key TEXT NOT NULL DEFAULT ''",
+            [],
+        )?;
+    }
+    Ok(())
+}
+
 fn m22_file_content_index(conn: &Connection) -> Result<()> {
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS file_content_index (
