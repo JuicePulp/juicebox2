@@ -239,10 +239,39 @@ const { announce, readCookie, writeCookie } = JuiceboxUtil;
     return t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || (t && t.isContentEditable);
   }
 
+  // The :target modal disappears the instant the hash changes, so play the
+  // closing animation first and only then drop the hash.
+  var MODAL_CLOSE_MS = 200;
+
+  function closeModal(overlay) {
+    if (!overlay) {
+      location.hash = "#!";
+      return;
+    }
+    if (overlay.classList.contains("closing")) return;
+    overlay.classList.add("closing");
+    var content = overlay.querySelector(".mdlcontent");
+    if (content) content.classList.add("closing");
+    setTimeout(function () {
+      if (overlay.matches(":target")) location.hash = "#!";
+      overlay.classList.remove("closing");
+      if (content) content.classList.remove("closing");
+    }, MODAL_CLOSE_MS);
+  }
+
   function onKeydown(e) {
     if (e.key === "Escape") {
       if (chordPending) { clearChord(); return; }
-      if (isModalHash(location.hash)) { location.hash = "#!"; return; }
+      if (isModalHash(location.hash)) {
+        var overlay = document.getElementById(location.hash.slice(1));
+        if (overlay) {
+          playSound("close", { emphasis: "subtle" });
+          closeModal(overlay);
+        } else {
+          location.hash = "#!";
+        }
+        return;
+      }
     }
 
     if (isTyping()) { clearChord(); return; }
@@ -343,6 +372,17 @@ const { announce, readCookie, writeCookie } = JuiceboxUtil;
   function onClick(e) {
     var target = e.target;
     if (!target || !target.closest) return;
+    // The click sound is already handled by Cuelume; this only delays the
+    // hash change so the close animation can finish.
+    var closer = target.closest(".mdl-target [data-cuelume-close]");
+    if (closer) {
+      var overlay = closer.closest(".mdl-target");
+      if (overlay && overlay.matches(":target")) {
+        e.preventDefault();
+        closeModal(overlay);
+        return;
+      }
+    }
     if (target.closest("[data-select-backdrop]")) {
       var details = target.closest("[data-select-details]");
       if (details) details.removeAttribute("open");

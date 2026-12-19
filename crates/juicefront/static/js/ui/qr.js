@@ -2,6 +2,8 @@ import { JuiceboxCopy } from "./copy.js"
 const { iconHTML } = JuiceboxCopy;
 import { JuiceboxUtil } from "../core/util.js"
 const { announce } = JuiceboxUtil;
+import { JuiceboxSounds } from "./sounds.js"
+const { playSound } = JuiceboxSounds;
 
 // The qrcode module is loaded only when a QR is opened to keep first paint light.
 async function qrFactory() {
@@ -231,7 +233,10 @@ function ensureModal() {
     }
     if (target.closest("[data-qr-download]")) {
       const canvas = el.querySelector(".qr-modal__canvas");
-      if (canvas && currentUrl) downloadQrCanvas(canvas, currentUrl);
+      if (canvas && currentUrl) {
+        downloadQrCanvas(canvas, currentUrl);
+        playSound("success", { emphasis: "subtle" });
+      }
     }
   });
   document.addEventListener("keydown", (e) => {
@@ -247,10 +252,13 @@ function ensureModal() {
 
 async function copyCurrentUrl(root) {
   if (!currentUrl) return;
+  let copied = true;
   try {
     await navigator.clipboard.writeText(currentUrl);
   } catch {
+    copied = false;
   }
+  playSound(copied ? "success" : "warning", { emphasis: "subtle" });
   const btn = root.querySelector("[data-qr-copy]");
   if (btn) {
     const original = btn.dataset.label || btn.textContent || "";
@@ -265,9 +273,20 @@ async function copyCurrentUrl(root) {
   announce(currentUrl);
 }
 
+var QR_CLOSE_MS = 200;
+
 export function closeQrModal() {
-  if (!modalEl || modalEl.hidden) return;
-  modalEl.hidden = true;
+  if (!modalEl || modalEl.hidden || modalEl.classList.contains("closing")) return;
+  playSound("close", { emphasis: "subtle" });
+  modalEl.classList.add("closing");
+  const content = modalEl.querySelector(".mdlcontent");
+  if (content) content.classList.add("closing");
+  setTimeout(() => {
+    if (!modalEl || !modalEl.classList.contains("closing")) return;
+    modalEl.hidden = true;
+    modalEl.classList.remove("closing");
+    if (content) content.classList.remove("closing");
+  }, QR_CLOSE_MS);
   document.body.classList.remove("qr-modal-open");
   releaseFullBrightness();
   if (lastFocused && lastFocused.isConnected) lastFocused.focus();
@@ -302,6 +321,10 @@ export function openQrModal(url, labels) {
 
   lastFocused = document.activeElement;
   el.hidden = false;
+  el.classList.remove("closing");
+  const content = el.querySelector(".mdlcontent");
+  if (content) content.classList.remove("closing");
+  playSound("open", { emphasis: "subtle" });
   document.body.classList.add("qr-modal-open");
   void holdFullBrightness();
   const canvas = el.querySelector(".qr-modal__canvas");
