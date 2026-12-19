@@ -1,5 +1,5 @@
 import { JuiceboxUtil } from "../core/util.js"
-const { readCookie, writeCookie } = JuiceboxUtil;
+const { readCookie, writeCookie, formatSize } = JuiceboxUtil;
 import { JuiceboxUploadConfig } from "../upload/upload-config.js"
 const { mergeMaxFileSizeMaps, readMaxFileSizeMap } = JuiceboxUploadConfig;
 const PING_TIMEOUT_MS = 6000;
@@ -96,7 +96,8 @@ export function initHostSelector() {
     auto: row.hasAttribute("data-auto"),
     state: row.hasAttribute("data-auto") ? "online" : "unknown",
     latencyMs: null,
-    cfg: null
+    cfg: null,
+    storage: null
   }));
   const statusLine = root.querySelector("[data-hostsel-statusline]");
   const search = root.querySelector("[data-hostsel-search]");
@@ -146,12 +147,37 @@ export function initHostSelector() {
       }
       layoutBadges(badges);
     }
+    renderMeter(s);
     if (pingBtn) {
       pingBtn.disabled = s.state === "checking";
       const label = pingBtn.querySelector("[data-hostsel-ping-label]");
       if (label)
         label.textContent = s.state === "checking" ? str(root, "pinging", "...") : str(root, "ping", "Ping");
     }
+  }
+  // Fullness meter: the fill is the used share of the host's disk, so a full
+  // bar means little storage left. The title spells out the free space.
+  function renderMeter(s) {
+    const meter = s.row.querySelector("[data-hostsel-meter]");
+    if (!meter)
+      return;
+    const total = s.storage ? Number(s.storage.total_bytes) : NaN;
+    const free = s.storage ? Number(s.storage.free_bytes) : NaN;
+    if (s.state !== "online" || !Number.isFinite(total) || total <= 0 || !Number.isFinite(free)) {
+      meter.hidden = true;
+      return;
+    }
+    const freeRatio = Math.min(1, Math.max(0, free / total));
+    const usedPct = Math.round((1 - freeRatio) * 100);
+    const fill = meter.querySelector("[data-hostsel-meter-fill]");
+    if (fill)
+      fill.style.width = `${usedPct}%`;
+    meter.hidden = false;
+    meter.setAttribute("data-level", freeRatio <= 0.1 ? "full" : freeRatio <= 0.3 ? "warn" : "ok");
+    meter.setAttribute("aria-valuenow", String(usedPct));
+    const text = `${formatSize(free)} ${str(root, "free", "free")} / ${formatSize(total)}`;
+    meter.setAttribute("aria-valuetext", text);
+    meter.title = text;
   }
   function markSelected(url) {
     for (const s of rows) {
@@ -175,6 +201,20 @@ function medianMs(samples) {
   const sorted = [...samples].sort((a, b) => a - b);
   const mid = Math.floor(sorted.length / 2);
   return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+async function fetchStorage(url) {
+  try {
+    const res = await fetch(`${url}/api/storage`, {
+      signal: AbortSignal.timeout(PING_TIMEOUT_MS),
+      headers: { Accept: "application/json" }
+    });
+    if (!res.ok)
+      return null;
+    const data = await res.json();
+    return data !== null && typeof data === "object" && !Array.isArray(data) ? data : null;
+  } catch {
+    return null;
+  }
 }
 async function pingOnce(s) {
   const t0 = performance.now();
@@ -212,6 +252,11 @@ async function pingOnce(s) {
     }
     s.state = "checking";
     renderRow(s);
+    // Disk metrics are independent of latency; fill the meter when they land.
+    fetchStorage(s.url).then((storage) => {
+      s.storage = storage;
+      renderRow(s);
+    });
     const samples = [];
     let failures = 0;
     let cfg = null;

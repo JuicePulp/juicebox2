@@ -298,6 +298,8 @@
   "hostsel.offline": "Hors ligne",
   "hostsel.checking": "Ping en cours...",
   "hostsel.applied": "Hébergeur appliqué",
+  "hostsel.storage": "Stockage",
+  "hostsel.free": "libres",
   "hostsel.version_unknown": "version inconnue",
   "hostsel.add_title": "Vous gérez un nœud ?",
   "hostsel.add_desc": "Hébergez votre propre nœud JuiceHost et faites-le lister ici.",

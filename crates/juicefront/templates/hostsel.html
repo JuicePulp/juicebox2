@@ -1,4 +1,4 @@
-<div id="hst" class="mdloverlay mdl-target" role="dialog" aria-modal="true" aria-labelledby="hst-title" data-str-online="{{ cx.t("hostsel.online") }}" data-str-offline="{{ cx.t("hostsel.offline") }}" data-str-checking="{{ cx.t("hostsel.checking") }}" data-str-ping="{{ cx.t("hostsel.ping") }}" data-str-pinging="{{ cx.t("hostsel.pinging") }}" data-str-select="{{ cx.t("hostsel.select") }}" data-str-selected="{{ cx.t("hostsel.selected") }}" data-str-applied="{{ cx.t("hostsel.applied") }}" data-str-version-unknown="{{ cx.t("hostsel.version_unknown") }}">
+<div id="hst" class="mdloverlay mdl-target" role="dialog" aria-modal="true" aria-labelledby="hst-title" data-str-online="{{ cx.t("hostsel.online") }}" data-str-offline="{{ cx.t("hostsel.offline") }}" data-str-checking="{{ cx.t("hostsel.checking") }}" data-str-ping="{{ cx.t("hostsel.ping") }}" data-str-pinging="{{ cx.t("hostsel.pinging") }}" data-str-select="{{ cx.t("hostsel.select") }}" data-str-selected="{{ cx.t("hostsel.selected") }}" data-str-applied="{{ cx.t("hostsel.applied") }}" data-str-version-unknown="{{ cx.t("hostsel.version_unknown") }}" data-str-storage="{{ cx.t("hostsel.storage") }}" data-str-free="{{ cx.t("hostsel.free") }}">
 <a href="#!" data-cuelume-close data-cuelume-emphasis="subtle" class="mdl-target__backdrop" aria-label="{{ cx.t("modal.close") }}"></a>
 <div class="mdlcontent mdlcontent--wide hostsel">
 <div class="mdlheader">
@@ -21,7 +21,7 @@
 <span class="hostsel-name">{{ cx.t("hostsel.auto") }}</span>
 <span class="hostsel-url">{{ cx.t("hostsel.auto_desc") }}</span>
 </td>
-<td class="hostsel-cell hostsel-cell--caps"><span class="hostsel-badges" data-hostsel-badges=""></span></td>
+<td class="hostsel-cell hostsel-cell--caps"><div class="hostsel-caps"><span class="hostsel-meter" data-hostsel-meter="" role="progressbar" aria-label="{{ cx.t("hostsel.storage") }}" aria-valuemin="0" aria-valuemax="100" hidden><span class="hostsel-meter__fill" data-hostsel-meter-fill=""></span></span><span class="hostsel-badges" data-hostsel-badges=""></span></div></td>
 <td class="hostsel-cell hostsel-cell--latency" data-hostsel-latency=""></td>
 </tr>
 {% for n in official %}<tr class="hostsel-row" tabindex="0" data-hostsel-row="" data-url="{{ n.url }}" data-name="{{ n.name }}" data-region="{{ n.region }}" data-kind="{{ n.kind }}" data-official="true"{% if n.selected %} data-selected=""{% endif %}>
@@ -30,7 +30,7 @@
 <span class="hostsel-name">{{ n.name }}</span>
 <span class="hostsel-url">{{ n.url }}</span>
 </td>
-<td class="hostsel-cell hostsel-cell--caps"><span class="hostsel-badges" data-hostsel-badges=""></span></td>
+<td class="hostsel-cell hostsel-cell--caps"><div class="hostsel-caps"><span class="hostsel-meter" data-hostsel-meter="" role="progressbar" aria-label="{{ cx.t("hostsel.storage") }}" aria-valuemin="0" aria-valuemax="100" hidden><span class="hostsel-meter__fill" data-hostsel-meter-fill=""></span></span><span class="hostsel-badges" data-hostsel-badges=""></span></div></td>
 <td class="hostsel-cell hostsel-cell--latency" data-hostsel-latency="">-</td>
 </tr>
 {% endfor %}</tbody></table>
@@ -49,7 +49,7 @@
 <span class="hostsel-name">{{ n.name }}</span>
 <span class="hostsel-url">{{ n.url }}</span>
 </td>
-<td class="hostsel-cell hostsel-cell--caps"><span class="hostsel-badges" data-hostsel-badges=""></span></td>
+<td class="hostsel-cell hostsel-cell--caps"><div class="hostsel-caps"><span class="hostsel-meter" data-hostsel-meter="" role="progressbar" aria-label="{{ cx.t("hostsel.storage") }}" aria-valuemin="0" aria-valuemax="100" hidden><span class="hostsel-meter__fill" data-hostsel-meter-fill=""></span></span><span class="hostsel-badges" data-hostsel-badges=""></span></div></td>
 <td class="hostsel-cell hostsel-cell--latency" data-hostsel-latency="">-</td>
 </tr>
 {% endfor %}</tbody></table>

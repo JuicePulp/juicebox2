@@ -298,6 +298,8 @@
   "hostsel.offline": "Sin conexión",
   "hostsel.checking": "Haciendo ping...",
   "hostsel.applied": "Host aplicado",
+  "hostsel.storage": "Almacenamiento",
+  "hostsel.free": "libres",
   "hostsel.version_unknown": "versión desconocida",
   "hostsel.add_title": "¿Tienes un nodo?",
   "hostsel.add_desc": "Aloja tu propio nodo de JuiceHost y haz que aparezca aquí.",

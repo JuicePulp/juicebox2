@@ -310,6 +310,8 @@
   "hostsel.offline": "Офлайн",
   "hostsel.checking": "Пингуем...",
   "hostsel.applied": "Хост применён",
+  "hostsel.storage": "Хранилище",
+  "hostsel.free": "свободно",
   "hostsel.version_unknown": "версия неизвестна",
   "hostsel.add_title": "Держишь свой узел?",
   "hostsel.add_desc": "Подними свой узел JuiceHost и попади в этот список.",
