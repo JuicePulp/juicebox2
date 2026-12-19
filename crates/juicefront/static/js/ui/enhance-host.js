@@ -465,7 +465,9 @@ export function enhanceHostSelector(locale) {
         saveHost();
         applyConfig(cfg);
       }
-      window.location.hash = "!";
+      // modals.js owns the close animation; fall back to a plain hash change.
+      if (typeof window.JuiceboxCloseModal === "function") window.JuiceboxCloseModal();
+      else window.location.hash = "!";
     });
   }
 

@@ -3,7 +3,7 @@ const { iconHTML } = JuiceboxCopy;
 import { JuiceboxUtil } from "../core/util.js"
 const { announce } = JuiceboxUtil;
 import { JuiceboxSounds } from "./sounds.js"
-const { playSound } = JuiceboxSounds;
+const { playSound, playCue } = JuiceboxSounds;
 
 // The qrcode module is loaded only when a QR is opened to keep first paint light.
 async function qrFactory() {
@@ -277,7 +277,7 @@ var QR_CLOSE_MS = 200;
 
 export function closeQrModal() {
   if (!modalEl || modalEl.hidden || modalEl.classList.contains("closing")) return;
-  playSound("close", { emphasis: "subtle" });
+  playCue("close", { emphasis: "subtle" });
   modalEl.classList.add("closing");
   const content = modalEl.querySelector(".mdlcontent");
   if (content) content.classList.add("closing");
@@ -324,7 +324,7 @@ export function openQrModal(url, labels) {
   el.classList.remove("closing");
   const content = el.querySelector(".mdlcontent");
   if (content) content.classList.remove("closing");
-  playSound("open", { emphasis: "subtle" });
+  playCue("open", { emphasis: "subtle" });
   document.body.classList.add("qr-modal-open");
   void holdFullBrightness();
   const canvas = el.querySelector(".qr-modal__canvas");

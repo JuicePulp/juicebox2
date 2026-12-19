@@ -70,6 +70,13 @@ function applyVolume(value) {
   } catch {}
 }
 
+/** One-shot cue without the burst gap; open/close feedback must always answer. */
+export function playCue(name, opts) {
+  try {
+    play(name, opts);
+  } catch {}
+}
+
 function sound(name, opts) {
   if (!storedEnabled()) return;
   try {
@@ -170,4 +177,5 @@ export class JuiceboxSounds {
   static soundVolume = soundVolume;
   static setSoundVolume = setSoundVolume;
   static previewVolume = previewVolume;
+  static playCue = playCue;
 }

@@ -1,9 +1,11 @@
 import { JuiceboxSounds } from "./sounds.js"
-const { playSound } = JuiceboxSounds;
+const { playSound, playCue } = JuiceboxSounds;
 import { JuiceboxUploadTweaks } from "../upload/upload-tweaks.js"
 const { setTweakEngineEnabled, tweakEngineEnabled } = JuiceboxUploadTweaks;
 import { JuiceboxUtil } from "../core/util.js"
 const { announce, readCookie, writeCookie } = JuiceboxUtil;
+
+var closeCurrentModal = null;
 
 (function () {
   var cfg = document.querySelector("[data-i18n-config]");
@@ -259,13 +261,21 @@ const { announce, readCookie, writeCookie } = JuiceboxUtil;
     }, MODAL_CLOSE_MS);
   }
 
+  // Shared with other modules so every close path keeps the animation.
+  closeCurrentModal = function () {
+    var overlay = document.querySelector(".mdl-target:target");
+    if (overlay) closeModal(overlay);
+    else location.hash = "#!";
+  };
+  window.JuiceboxCloseModal = closeCurrentModal;
+
   function onKeydown(e) {
     if (e.key === "Escape") {
       if (chordPending) { clearChord(); return; }
       if (isModalHash(location.hash)) {
         var overlay = document.getElementById(location.hash.slice(1));
         if (overlay) {
-          playSound("close", { emphasis: "subtle" });
+          playCue("close", { emphasis: "subtle" });
           closeModal(overlay);
         } else {
           location.hash = "#!";
@@ -422,5 +432,5 @@ const { announce, readCookie, writeCookie } = JuiceboxUtil;
 
 /** Public API for JuiceboxModals. */
 export class JuiceboxModals {
-
+  static closeCurrentModal = closeCurrentModal;
 }
