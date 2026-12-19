@@ -119,13 +119,6 @@
 <span class="select-option__text"><span class="select-option__label">{{ cx.t("host.quick_link") }}</span><span class="select-option__desc">{{ cx.t("host.quick_link_desc") }}</span></span>
 </label>
 </div>
-<div class="form-field">
-<label class="select-option select-option--toggle" data-cuelume-toggle>
-<input type="checkbox" data-safe-upload-toggle="" aria-label="{{ cx.t("host.safe_upload") }}">
-<span class="select-option__icon select-option__check" aria-hidden="true"><span class="check-off">{{ cx.icon("checkbox", 24)|safe }}</span><span class="check-on">{{ cx.icon("checkbox-on", 24)|safe }}</span></span>
-<span class="select-option__text"><span class="select-option__label">{{ cx.t("host.safe_upload") }}</span><span class="select-option__desc">{{ cx.t("host.safe_upload_desc") }}</span></span>
-</label>
-</div>
 </div>
 <div class="form-field">
 <label class="form-label">{{ cx.t("host.blocked_types") }}</label>
@@ -144,6 +137,15 @@
 <span class="select-option__icon select-option__check" aria-hidden="true"><span class="check-off">{{ cx.icon("checkbox", 24)|safe }}</span><span class="check-on">{{ cx.icon("checkbox-on", 24)|safe }}</span></span>
 <span class="select-option__text"><span class="select-option__label">{{ cx.t("settings.sound") }}</span><span class="select-option__desc">{{ cx.t("settings.sound_desc") }}</span></span>
 </label>
+</div>
+<div class="form-field">
+<label class="form-label" for="sound-theme-select">{{ cx.t("settings.sound_theme") }}</label>
+<select id="sound-theme-select" class="form-select" data-cuelume-select data-sound-theme-select="">
+<option value="default">Default</option>
+<option value="mech">Mech</option>
+<option value="bubble">Bubble</option>
+<option value="press">Press</option>
+</select>
 </div>
 <div class="form-field">
 <label class="select-option select-option--toggle" data-cuelume-toggle>
