@@ -321,12 +321,14 @@ function makeDeleteBtn(card, el, f, locale, existing) {
     if (e.shiftKey) {
       btn.dataset.confirming = "true";
       btn.classList.add("confirming");
+      playSound("attention", { emphasis: "subtle" });
     } else if (!btn.dataset.confirming) {
       btn.dataset.confirming = "true";
       btn.classList.add("confirming");
       const textSpan = btn.querySelector(".confirm-text");
       if (textSpan) textSpan.textContent = t(locale, "files.confirm");
       announce(t(locale, "files.confirm_sr"));
+      playSound("attention", { emphasis: "subtle" });
       return;
     }
     try {

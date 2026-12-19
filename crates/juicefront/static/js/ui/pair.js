@@ -123,6 +123,7 @@ async function handleUnpair() {
   const deviceId = localStorage.getItem("juicebox_device_id");
   if (!deviceId)
     return;
+  playSound("attention", { emphasis: "subtle" });
   if (!confirm("Unpair this device?"))
     return;
   try {
