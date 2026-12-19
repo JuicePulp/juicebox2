@@ -104,7 +104,34 @@ function trim() {
     entries.delete(oldest.item.id);
   }
 }
+// The same file can be dropped in several tabs or pages at once. Share the one
+// running entry instead of starting a second copy in the worker.
+function findDuplicateEntry(msg) {
+  const fingerprint = (msg.item && msg.item.fingerprint) || msg.fingerprint || "";
+  const filename = msg.filename || "";
+  const size = Number(msg.size) || 0;
+  const lastModified = msg.lastModified;
+  for (const entry of entries.values()) {
+    const it = entry.item;
+    if (!it || it.id === msg.id || !ACTIVE_STATES.has(it.state))
+      continue;
+    if (fingerprint && it.fingerprint === fingerprint)
+      return entry;
+    if (filename && it.filename === filename && Number(it.size) === size && lastModified != null && it.lastModified === lastModified)
+      return entry;
+  }
+  return null;
+}
 function handleEnqueue(msg, _port) {
+  const duplicate = findDuplicateEntry(msg);
+  if (duplicate) {
+    // Drop the requester's copy and point it at the upload already running.
+    try {
+      _port.postMessage({ type: "removed", id: msg.id });
+      _port.postMessage({ type: "item", item: duplicate.item });
+    } catch {}
+    return;
+  }
   if (entries.has(msg.id)) {
     const existing = entries.get(msg.id);
     const state = existing?.item?.state;
