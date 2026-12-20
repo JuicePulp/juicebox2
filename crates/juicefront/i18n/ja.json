@@ -75,6 +75,7 @@
   "upload.finalizing": "仕上げ中...",
   "upload.complete": "完了",
   "upload.interrupted": "アップロードが中断されたよ。同じファイルをもう一度選ぶと、続きから再開するよ。",
+  "upload.reconnecting": "アップロードに再接続中...",
   "upload.resume_file": "ファイルを選び直す",
   "upload.resuming": "アップロードを再開中...",
   "upload.resume_mismatch": "中断したアップロードとファイルが一致しないよ。同じファイルを選んでね。",

@@ -69,6 +69,7 @@
   "upload.finalizing": "Finalizando...",
   "upload.complete": "Listo",
   "upload.interrupted": "Carga interrumpida. Vuelve a subir tu archivo y continuaremos desde donde lo dejamos.",
+  "upload.reconnecting": "Reconectando con el servicio de subida...",
   "upload.resume_file": "Volver a subir archivo",
   "upload.resuming": "Reanudando carga...",
   "upload.resume_mismatch": "Ese archivo no coincide con la carga interrumpida. Elige el mismo archivo para continuar.",
