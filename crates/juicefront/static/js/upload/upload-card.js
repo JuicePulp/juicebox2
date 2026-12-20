@@ -32,7 +32,14 @@ const { classifyFailure, normalizeCode, ERROR_NAME, E } = JuiceboxUploadErrors;
 
 // Folder zipping is only needed on a directory drop, so it stays out of the first load.
 // JS modules are served with `no-cache`, so no manual version suffix is needed.
-var folderZip = await import("./folder-zip.js");
+// Folder drops are rare: load the zip writer only when one happens instead of
+// gating this module (and DOMContentLoaded) on it.
+var folderZipPromise = null;
+function loadFolderZip() {
+  if (!folderZipPromise)
+    folderZipPromise = import("./folder-zip.js");
+  return folderZipPromise;
+}
 
 var LOCALE = (document.documentElement && document.documentElement.lang) || "en";
 var rowIds = new Map();
@@ -993,7 +1000,8 @@ async function uploadItem(file, item, fingerprint) {
       : t(LOCALE, "upload.initializing");
 }
 
-function startFolderZip(dirs, looseEntries) {
+async function startFolderZip(dirs, looseEntries) {
+  var folderZip = await loadFolderZip();
   var name = dirs.length === 1 ? folderZip.zipName(dirs[0].name) : "folders.zip";
   setEmpty(false);
   var placeholder = buildRow(name, "", extIcon(name));
@@ -1383,13 +1391,15 @@ export function initUploadCard() {
         dropZone.classList.remove("dragover");
       });
     });
-    dropZone.addEventListener("drop", function (e) {
+    dropZone.addEventListener("drop", async function (e) {
       if (!e.dataTransfer) return;
+      // The drop listener above already prevented the default action.
+      var folderZip = await loadFolderZip();
       var entries = folderZip.collectDropEntries(e.dataTransfer);
       if (entries.dirs.length) {
         e.preventDefault();
         e.stopPropagation();
-        startFolderZip(entries.dirs, entries.files);
+        startFolderZip(entries.dirs, entries.files).catch(function () {});
         return;
       }
       if (!e.dataTransfer.files) return;
