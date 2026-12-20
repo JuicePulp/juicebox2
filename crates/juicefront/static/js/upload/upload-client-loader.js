@@ -6,34 +6,22 @@ const version = (() => {
   }
 })();
 
-// Busts the ESM cache after a deploy; without it a tab keeps the old engine for its lifetime.
-const client = await import(
-  version
-    ? `./upload-client.js?v=${encodeURIComponent(version)}`
-    : "./upload-client.js"
-);
+let clientPromise = null;
 
-export const getUploads = client.getUploads;
-export const subscribe = client.subscribe;
-export const wasRemoved = client.wasRemoved;
-export const enqueueUpload = client.enqueueUpload;
-export const connectUploads = client.connectUploads;
-export const cancelUpload = client.cancelUpload;
-export const removeUpload = client.removeUpload;
-export const updateUpload = client.updateUpload;
-export const findPausedUpload = client.findPausedUpload;
-export const resumeUpload = client.resumeUpload;
+/** Loads the upload client (and the engine behind it) on first use. */
+export function loadUploadClient() {
+  if (!clientPromise) {
+    // Busts the ESM cache after a deploy; without the version a tab keeps the old engine for its lifetime.
+    clientPromise = import(
+      version
+        ? `./upload-client.js?v=${encodeURIComponent(version)}`
+        : "./upload-client.js"
+    );
+  }
+  return clientPromise;
+}
 
 /** Public API for JuiceboxUploadClientLoader. */
 export class JuiceboxUploadClientLoader {
-  static getUploads = getUploads;
-  static subscribe = subscribe;
-  static wasRemoved = wasRemoved;
-  static enqueueUpload = enqueueUpload;
-  static connectUploads = connectUploads;
-  static cancelUpload = cancelUpload;
-  static removeUpload = removeUpload;
-  static updateUpload = updateUpload;
-  static findPausedUpload = findPausedUpload;
-  static resumeUpload = resumeUpload;
+  static load = loadUploadClient;
 }

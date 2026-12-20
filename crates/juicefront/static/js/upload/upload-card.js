@@ -23,8 +23,52 @@ const { validateFileClient } = JuiceboxFileValidation;
 import { JuiceboxUploadStorage } from "./upload-storage.js"
 const { upsertLocalFile } = JuiceboxUploadStorage;
 import { JuiceboxUploadClientLoader } from "./upload-client-loader.js"
-const { enqueueUpload, cancelUpload, removeUpload, subscribe, getUploads, wasRemoved, connectUploads, findPausedUpload, resumeUpload } = JuiceboxUploadClientLoader;
-import { JuiceboxEngine } from "./engine.js";
+// The upload engine is heavy and only needed once something is uploaded, so
+// it loads on demand instead of blocking the page.
+var uploadClient = null;
+var uploadClientPromise = null;
+function ensureUploadClient() {
+  if (!uploadClientPromise) {
+    uploadClientPromise = JuiceboxUploadClientLoader.load().then(function (client) {
+      uploadClient = client;
+      return client;
+    });
+  }
+  return uploadClientPromise;
+}
+function getUploads() {
+  return uploadClient ? uploadClient.getUploads() : [];
+}
+function wasRemoved(id) {
+  return uploadClient ? uploadClient.wasRemoved(id) : false;
+}
+function cancelUpload(id) {
+  if (uploadClient) uploadClient.cancelUpload(id);
+}
+function removeUpload(id) {
+  if (uploadClient) uploadClient.removeUpload(id);
+}
+async function findPausedUpload(file, fingerprint) {
+  return (await ensureUploadClient()).findPausedUpload(file, fingerprint);
+}
+async function resumeUpload(id, file, options, fingerprint) {
+  return (await ensureUploadClient()).resumeUpload(id, file, options, fingerprint);
+}
+function subscribe(listener) {
+  ensureUploadClient().then(function (client) {
+    client.subscribe(listener);
+  });
+}
+function connectUploads() {
+  ensureUploadClient().then(function (client) {
+    client.connectUploads();
+  });
+}
+async function enqueueUpload(input) {
+  return (await ensureUploadClient()).enqueueUpload(input);
+}
+import { JuiceboxCommon } from "./common.js"
+const { extractServerId } = JuiceboxCommon;
 import { JuiceboxHostSelector } from "../ui/host-selector.js"
 const { initHostSelector } = JuiceboxHostSelector;
 import { JuiceboxUploadErrors } from "./upload-errors.js"
@@ -422,7 +466,7 @@ function onDeleted(item) {
     removeUpload(uploadId);
   } else if (fileId) {
     var match = getUploads().find(function (u) {
-      return (u.serverId || JuiceboxEngine.extractServerId(u.url || "")) === fileId;
+      return (u.serverId || extractServerId(u.url || "")) === fileId;
     });
     if (match) removeUpload(match.id);
   }
@@ -519,7 +563,7 @@ function completeRow(item, row) {
   autoCopyUrl(item.url || "", copyBar);
 
   var delBtn = row.querySelector(".delete-btn");
-  var fileId = item.serverId || JuiceboxEngine.extractServerId(item.url || "") || item.id;
+  var fileId = item.serverId || extractServerId(item.url || "") || item.id;
   if (delBtn && fileId && item.deleteToken) {
     delBtn.replaceWith(
       createDeleteButton({
@@ -945,7 +989,7 @@ async function startItem(file) {
     return;
   }
   var fingerprint = await fileFingerprint(file);
-  var paused = findPausedUpload(file, fingerprint);
+  var paused = await findPausedUpload(file, fingerprint);
   if (paused) {
     await resumePausedItem(paused, file, fingerprint);
     return;
@@ -1243,7 +1287,7 @@ export function initUploadCard() {
         var uid = row.getAttribute("data-upload-id");
         var fid = row.getAttribute("data-file-id") || "";
         var hit = removed.some(function (it) {
-          return (uid && it.id === uid) || (fid && (it.serverId || JuiceboxEngine.extractServerId(it.url || "")) === fid);
+          return (uid && it.id === uid) || (fid && (it.serverId || extractServerId(it.url || "")) === fid);
         });
         if (hit) {
           if (uid) rowIds.delete(uid);
@@ -1297,8 +1341,10 @@ export function initUploadCard() {
   try {
     connectUploads();
   } catch {}
-  var preexisting = getUploads();
-  for (var j = 0; j < preexisting.length; j++) adoptItem(preexisting[j]);
+  ensureUploadClient().then(function (client) {
+    var preexisting = client.getUploads();
+    for (var j = 0; j < preexisting.length; j++) adoptItem(preexisting[j]);
+  });
 
   var retentionDestroy;
   retentionDestroy = enhanceRetention(card, LOCALE);
