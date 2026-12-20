@@ -69,6 +69,7 @@
   "upload.finalizing": "Finalisation...",
   "upload.complete": "Terminé",
   "upload.interrupted": "Envoi interrompu. Renvoyez votre fichier et nous reprendrons là où nous nous sommes arrêtés.",
+  "upload.reconnecting": "Reconnexion au service d'envoi...",
   "upload.resume_file": "Renvoyer le fichier",
   "upload.resuming": "Reprise de l’envoi...",
   "upload.resume_mismatch": "Ce fichier ne correspond pas à l’envoi interrompu. Choisissez le même fichier pour continuer.",

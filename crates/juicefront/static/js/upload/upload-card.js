@@ -554,7 +554,8 @@ function syncRow(item) {
         pausedDivider.setAttribute("aria-valuenow", String(Number(item.progress || 0).toFixed(1)));
       }
       pill.classList.add("paused");
-      status.textContent = resumeMessages.get(item.id) || t(LOCALE, "upload.interrupted");
+      status.textContent = resumeMessages.get(item.id)
+        || (item.connecting ? t(LOCALE, "upload.reconnecting") : t(LOCALE, "upload.interrupted"));
       ensureResumeButton(row);
       break;
     }
@@ -976,6 +977,14 @@ async function uploadItem(file, item, fingerprint) {
     suppressAdopt--;
   }
   item.setAttribute("data-upload-id", id);
+  // Two drops of the same file race through the fingerprint await; enqueue
+  // returns one id for both, so drop the later row instead of leaving a stale
+  // duplicate that never receives updates.
+  if (rowIds.has(id) && rowIds.get(id) !== item) {
+    item.remove();
+    setEmpty(!listContentRef || !listContentRef.querySelector(".file-item:not(.exiting)"));
+    return;
+  }
   rowIds.set(id, item);
   playSound("loading", { emphasis: "subtle" });
   status.textContent =

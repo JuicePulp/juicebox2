@@ -41,7 +41,10 @@ function hydrateRecord(record) {
       state: "paused",
       pausedAt: Date.now(),
       errorCode: 0,
-      errorMessage: ""
+      errorMessage: "",
+      // The worker handshake may still promote this back to active; only
+      // claim the upload is interrupted if it does not answer in time.
+      connecting: true
     };
     // Do not write the paused state yet: another tab's worker may still be uploading it.
     // The worker snapshot promotes it back to active; a failed handshake leaves it paused.
@@ -61,6 +64,15 @@ if (typeof window !== "undefined") {
       items.sort((a, b) => (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0));
     }
   } catch {}
+  const CONNECT_GRACE_MS = 5000;
+  if (items.some((it) => it && it.connecting)) {
+    setTimeout(() => {
+      for (const it of items) {
+        if (it && it.connecting && it.state === "paused")
+          upsertItem({ ...it, connecting: false });
+      }
+    }, CONNECT_GRACE_MS);
+  }
   // `pagehide` rather than `beforeunload` so iOS Safari still flushes the queue.
   window.addEventListener("pagehide", (event) => {
     if (!event.persisted) {
@@ -752,6 +764,8 @@ export async function resumeUpload(id, file, options = {}, fingerprint = "") {
     errorCode: 0,
     errorMessage: ""
   };
+  // A reconnect placeholder must not follow the item into the worker.
+  delete next.connecting;
   upsertItem(next);
   queueItemNow(next);
   const input = {
